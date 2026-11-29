@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react'
+import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, Cuboid, Download, FolderOpen, Gauge, Layers3, LoaderCircle, Plus, Search, Settings2, Sparkles, WandSparkles, X } from 'lucide-react'
+import Scene from './components/Scene'
+import type { Asset, Job } from './types'
+import { isPromptValid } from './prompt'
+
+const API = import.meta.env.VITE_API_BASE_URL || '/api'
+const examples = ['A low-poly sci-fi rover with chunky wheels', 'A cozy Japanese tea house, stylized game asset', 'A floating crystal with glowing cyan edges']
+
+export default function App() {
+  const [prompt, setPrompt] = useState('')
+  const [jobs, setJobs] = useState<Job[]>([])
+  const [assets, setAssets] = useState<Asset[]>([])
+  const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('Workspace ready')
+  const [tab, setTab] = useState<'create'|'library'>('create')
+  const activeAsset = assets.find(asset => asset.id === selectedAssetId) ?? assets[0]
+  const activeAssetUrl = activeAsset ? `${API}/assets/${activeAsset.id}/download` : undefined
+  const [health, setHealth] = useState<'checking'|'online'|'offline'>('checking')
+  const [providerReady, setProviderReady] = useState(false)
+  const [storageMode, setStorageMode] = useState('local')
+
+  async function refresh() {
+    try {
+      const [h, j, a, p] = await Promise.all([fetch(`${API}/health`), fetch(`${API}/jobs`), fetch(`${API}/assets`), fetch(`${API}/providers`)])
+      if (!h.ok || !j.ok || !a.ok || !p.ok) throw new Error('API unavailable')
+      setHealth('online')
+      const provider = await p.json()
+      setProviderReady(Boolean(provider.gpu_space_configured))
+      setStorageMode(provider.asset_storage ?? 'local')
+      const nextJobs: Job[] = (await j.json()).items ?? []
+      setJobs(nextJobs)
+      const latestCompleted = nextJobs.find(job => job.status === 'succeeded' && job.asset_id)
+      if (latestCompleted?.asset_id) setSelectedAssetId(latestCompleted.asset_id)
+      const nextAssets: Asset[] = (await a.json()).items ?? []
+      setAssets(nextAssets)
+      setSelectedAssetId(current => current ?? nextAssets[0]?.id ?? null)
+    } catch { setHealth('offline') }
+  }
+  useEffect(() => { void refresh(); const id = window.setInterval(() => void refresh(), 5000); return () => window.clearInterval(id) }, [])
+
+  async function generate() {
+    if (!isPromptValid(prompt) || busy) return
+    setBusy(true); setNotice('Submitting generation request…')
+    try {
+      const response = await fetch(`${API}/jobs`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail ?? 'Could not submit job')
+      setNotice(data.message ?? 'Job submitted')
+      setPrompt('')
+      await refresh()
+    } catch (e) { setNotice(e instanceof Error ? e.message : 'Request failed') }
+    finally { setBusy(false) }
+  }
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark"><Cuboid size={21}/></div><span>polygen<span className="brand-dot">.</span></span></div>
+      <div className="workspace-switch"><div className="workspace-avatar">P</div><div><b>Personal workspace</b><small>Free plan</small></div><ChevronDown size={15}/></div>
+      <div className="nav-label">WORKSPACE</div>
+      <button className={`nav-item ${tab==='create'?'active':''}`} onClick={()=>setTab('create')}><WandSparkles size={17}/> Create <span className="nav-shortcut">⌘ 1</span></button>
+      <button className={`nav-item ${tab==='library'?'active':''}`} onClick={()=>setTab('library')}><FolderOpen size={17}/> Asset library <span className="nav-count">{assets.length}</span></button>
+      <button className="nav-item" onClick={()=>setNotice('Model registry is part of the next milestone.')}><Layers3 size={17}/> Model registry</button>
+      <div className="nav-label nav-spaced">PREFERENCES</div>
+      <button className="nav-item" onClick={()=>setNotice('Settings will be enabled in a later milestone.')}><Settings2 size={17}/> Settings</button>
+      <div className="sidebar-bottom"><div className="usage-card"><div className="usage-title"><span>Generation credits</span><span>0 / 20</span></div><div className="usage-track"><i/></div><small>Credits are reserved for connected providers.</small><button onClick={()=>setNotice('Provider configuration is not connected yet.')}>View plans <ArrowUpRight size={13}/></button></div><div className="profile"><div className="profile-avatar">K</div><div><b>My workspace</b><small>Local environment</small></div><Settings2 size={16}/></div></div>
+    </aside>
+
+    <main className="main">
+      <header className="topbar"><div className="breadcrumbs">Workspace <span>/</span> <b>{tab==='create'?'Create':'Asset library'}</b></div><div className="top-actions"><div className={`api-status ${health}`}><i/>{health==='online'?'API connected':health==='offline'?'API offline':'Checking API'}</div><button className="icon-button" title="Help" onClick={()=>setNotice('Describe your asset, submit it, then inspect completed outputs in your library.')}><CircleHelp size={18}/></button><div className="top-avatar">K</div></div></header>
+
+      {tab==='create' ? <div className="content">
+        <section className="page-heading"><div><div className="eyebrow"><Sparkles size={13}/> GENERATIVE 3D WORKSPACE</div><h1>Bring your ideas<br/><span>into 3D.</span></h1><p>Describe it. Generate it. Make it yours.</p></div><div className="heading-chip"><Activity size={15}/> Pipeline status <b>{health==='online'?'Ready':'Offline'}</b></div></section>
+        <section className="studio-grid">
+          <div className="left-column">
+            <div className="panel prompt-panel"><div className="panel-heading"><div className="step-icon"><WandSparkles size={17}/></div><div><h2>Describe your asset</h2><p>Be specific about shape, style, materials and mood.</p></div><span className="step-number">01</span></div>
+              <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="A stylized ancient stone golem with moss growing across its shoulders, hand-painted textures…" maxLength={1200}/>
+              <div className="prompt-footer"><span>{prompt.length}/1200 characters</span><button className="subtle-button" onClick={()=>setPrompt('')}>Clear</button></div>
+              <div className="examples-label">TRY AN EXAMPLE</div><div className="example-list">{examples.map(x=><button key={x} onClick={()=>setPrompt(x)}>{x}<ArrowUpRight size={13}/></button>)}</div>
+              <button className="generate-button" onClick={generate} disabled={!isPromptValid(prompt)||busy}><span>{busy?<LoaderCircle className="spin" size={17}/>:<Sparkles size={17}/>}</span>{busy?'Submitting…':'Generate 3D asset'}<span className="generate-shortcut">↵</span></button>
+              <div className="provider-note"><span className="tiny-pulse"/> {health!=='online'?'Start the backend to submit a generation request':providerReady?'ZeroGPU provider connected · '+storageMode+' storage': 'Configure POLYGEN_HF_SPACE_ID to enable cloud generation'}</div>
+            </div>
+            <div className="panel jobs-panel"><div className="section-title"><div><h2>Recent generations</h2><p>Your latest asset requests</p></div><button className="text-button" onClick={refresh}>Refresh <Activity size={13}/></button></div>
+              {jobs.length===0?<div className="empty-state"><div className="empty-icon"><Box size={20}/></div><b>No generations yet</b><span>Your submitted jobs will appear here.</span></div>:<div className="job-list">{jobs.slice(0,5).map(job=><div className="job-row" key={job.id}><div className="job-thumb"><Cuboid size={18}/></div><div className="job-info"><b>{job.prompt}</b><small>{job.provider} · {new Date(job.created_at).toLocaleString()}</small></div><span className={`job-status ${job.status}`}>{job.status}</span></div>)}</div>}
+            </div>
+          </div>
+          <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit · Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Scene modelUrl={activeAssetUrl}/><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit · Zoom · Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
+            <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Prompt input</b><small>Natural language description</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Provider adapter · GPU inference</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation · optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB · GLTF · asset metadata</small></div><em>Queued</em></div></div></div>
+          </div>
+        </section>
+        <div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('Workspace ready')}><X size={14}/></button></div>
+      </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div><b>{assets.length} assets</b><span> · Stored in this workspace</span></div><div className="search-box"><Search size={15}/><input placeholder="Search assets…" /></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:<div className="asset-grid">{assets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} · {(a.size_bytes/1024).toFixed(1)} KB · {a.storage ?? 'local'}</small></button><a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div>}
+      <footer className="footer"><span>POLYGEN <i>·</i> TEXT TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
+    </main>
+  </div>
+}

@@ -1,0 +1,2 @@
+git+https://github.com/openai/shap-e.git
+trimesh>=4.5,<5

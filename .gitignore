@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+.env.*
+!.env.example
+backend/data/*.db
+backend/storage/assets/*
+!backend/storage/assets/.gitkeep
+artifacts/
+.DS_Store
