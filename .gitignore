@@ -12,3 +12,8 @@ backend/storage/assets/*
 !backend/storage/assets/.gitkeep
 artifacts/
 .DS_Store
+
+# Generated runtime files
+backend/data/*.db-shm
+backend/data/*.db-wal
+frontend/tsconfig.tsbuildinfo
