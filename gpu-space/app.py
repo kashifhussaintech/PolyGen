@@ -1,4 +1,4 @@
-import tempfile
+﻿import tempfile
 import uuid
 from pathlib import Path
 
@@ -17,12 +17,12 @@ XM = load_model("transmitter", device=DEVICE)
 MODEL = load_model("text300M", device=DEVICE)
 DIFFUSION = diffusion_from_config(load_config("diffusion"))
 
-@spaces.GPU(duration=180)
+@spaces.GPU(duration=120)
 def generate(prompt: str) -> str:
     """Generate a GLB 3D asset from a natural-language text prompt."""
     prompt = (prompt or "").strip()
     if len(prompt) < 8 or len(prompt) > 600:
-        raise gr.Error("Prompt must contain 8–600 characters.")
+        raise gr.Error("Prompt must contain 8â€“600 characters.")
     with torch.inference_mode():
         latents = sample_latents(
             batch_size=1, model=MODEL, diffusion=DIFFUSION, guidance_scale=15.0,
@@ -35,7 +35,8 @@ def generate(prompt: str) -> str:
     output_dir.mkdir(parents=True, exist_ok=True)
     ply_path = output_dir / f"{uuid.uuid4().hex}.ply"
     glb_path = ply_path.with_suffix(".glb")
-    mesh.write_ply(str(ply_path))
+    with ply_path.open("wb") as ply_file:
+        mesh.write_ply(ply_file)
     loaded = trimesh.load(str(ply_path), force="mesh")
     if loaded.is_empty:
         raise gr.Error("The model produced an empty mesh. Try a more concrete prompt.")
@@ -44,7 +45,7 @@ def generate(prompt: str) -> str:
     return str(glb_path)
 
 with gr.Blocks(title="PolyGen GPU Worker") as demo:
-    gr.Markdown("# PolyGen · Text-to-3D GPU Worker\nOpenAI Shap-E · Hugging Face ZeroGPU")
+    gr.Markdown("# PolyGen Â· Text-to-3D GPU Worker\nOpenAI Shap-E Â· Hugging Face ZeroGPU")
     prompt = gr.Textbox(label="Describe a 3D asset", lines=3, max_lines=5, placeholder="A stylized low-poly red fox figurine...")
     output = gr.File(label="Generated GLB asset")
     run = gr.Button("Generate 3D model", variant="primary")
@@ -52,3 +53,4 @@ with gr.Blocks(title="PolyGen GPU Worker") as demo:
     gr.Examples([["A small low-poly robot with rounded edges and a glossy teal finish"], ["A medieval stone treasure chest with iron bands"]], inputs=prompt)
 
 demo.queue(default_concurrency_limit=1).launch()
+

@@ -1,6 +1,7 @@
 from pathlib import Path
 from uuid import uuid4
 from app.core.config import STORAGE_DIR, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET
+from app.services.mesh_validation import validate_mesh_file
 
 def save_generated_file(source_path: str, original_name: str) -> dict:
     source = Path(source_path)
@@ -9,6 +10,9 @@ def save_generated_file(source_path: str, original_name: str) -> dict:
     suffix = source.suffix.lower()
     if suffix not in {".glb", ".gltf", ".ply", ".obj"}:
         raise ValueError(f"Unsupported generated asset format: {suffix}")
+
+    mesh_validation = validate_mesh_file(source)
+
     asset_id = str(uuid4())
     safe_name = f"{asset_id}{suffix}"
     destination = STORAGE_DIR / safe_name
@@ -16,7 +20,8 @@ def save_generated_file(source_path: str, original_name: str) -> dict:
     destination.write_bytes(source.read_bytes())
     result = {"id": asset_id, "name": Path(original_name).stem[:80] or "Generated asset",
               "filename": safe_name, "format": suffix[1:].upper(),
-              "size_bytes": destination.stat().st_size, "storage": "local", "object_key": None}
+              "size_bytes": destination.stat().st_size, "storage": "local", "object_key": None,
+              "mesh_validation": mesh_validation}
     if R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY and R2_ENDPOINT:
         try:
             import boto3

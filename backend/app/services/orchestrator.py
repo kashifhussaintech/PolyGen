@@ -16,4 +16,6 @@ def run_generation(job_id: str, prompt: str):
         save_asset(asset)
         update_job(job_id, status="succeeded", message="3D asset generated and stored.", asset_id=asset["id"])
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         update_job(job_id, status="failed", message="Generation failed. Check provider configuration and GPU quota.", error=f"{type(exc).__name__}: {exc}")

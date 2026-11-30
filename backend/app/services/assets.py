@@ -1,15 +1,79 @@
-import json, sqlite3
+﻿import json
+import sqlite3
+from datetime import datetime, timezone
+
 from app.core.config import DATABASE_PATH
+
+
+def _ensure_assets_table(con):
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS assets (
+            id TEXT PRIMARY KEY,
+            name TEXT,
+            filename TEXT,
+            format TEXT,
+            created_at TEXT,
+            size_bytes INTEGER,
+            storage TEXT,
+            object_key TEXT
+        )
+    """)
+
+    columns = {
+        row[1] for row in con.execute("PRAGMA table_info(assets)").fetchall()
+    }
+
+    if "mesh_validation" not in columns:
+        con.execute("ALTER TABLE assets ADD COLUMN mesh_validation TEXT")
+
 
 def list_assets():
     with sqlite3.connect(DATABASE_PATH) as con:
         con.row_factory = sqlite3.Row
-        con.execute("""CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, name TEXT, filename TEXT, format TEXT, created_at TEXT, size_bytes INTEGER, storage TEXT, object_key TEXT)""")
-        rows = con.execute("SELECT * FROM assets ORDER BY created_at DESC LIMIT 100").fetchall()
-    return [dict(row) for row in rows]
+        _ensure_assets_table(con)
+        rows = con.execute(
+            "SELECT * FROM assets ORDER BY created_at DESC LIMIT 100"
+        ).fetchall()
+
+    assets = []
+    for row in rows:
+        asset = dict(row)
+        raw_validation = asset.get("mesh_validation")
+
+        if raw_validation:
+            try:
+                asset["mesh_validation"] = json.loads(raw_validation)
+            except (TypeError, json.JSONDecodeError):
+                asset["mesh_validation"] = None
+        else:
+            asset["mesh_validation"] = None
+
+        assets.append(asset)
+
+    return assets
+
 
 def save_asset(asset: dict):
+    validation = asset.get("mesh_validation")
+
     with sqlite3.connect(DATABASE_PATH) as con:
-        con.execute("""CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, name TEXT, filename TEXT, format TEXT, created_at TEXT, size_bytes INTEGER, storage TEXT, object_key TEXT)""")
-        from datetime import datetime, timezone
-        con.execute("INSERT INTO assets VALUES (?,?,?,?,?,?,?,?)", (asset["id"], asset["name"], asset["filename"], asset["format"], datetime.now(timezone.utc).isoformat(), asset["size_bytes"], asset["storage"], asset.get("object_key")))
+        _ensure_assets_table(con)
+        con.execute(
+            """
+            INSERT INTO assets (
+                id, name, filename, format, created_at,
+                size_bytes, storage, object_key, mesh_validation
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                asset["id"],
+                asset["name"],
+                asset["filename"],
+                asset["format"],
+                datetime.now(timezone.utc).isoformat(),
+                asset["size_bytes"],
+                asset["storage"],
+                asset.get("object_key"),
+                json.dumps(validation) if validation is not None else None,
+            ),
+        )
