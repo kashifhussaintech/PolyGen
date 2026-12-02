@@ -17,3 +17,11 @@
 
 ## Known constraints
 Hugging Face free ZeroGPU quota is limited (documented as 5 minutes/day for free accounts). GPU queue and quota are not guaranteed. Cloud inference and R2 require account setup and secrets. No credentials are committed.
+
+## 2026-12-02 - Validation
+- Backend tests: 14 passed.
+- Frontend tests: 3 passed.
+- TypeScript compilation: passed.
+- Vite production build: passed.
+- Git main branch was synchronized with origin/main before this commit.
+- Pending: live text-to-3D, GLB end-to-end, image-to-3D, WebGPU browser verification and production hardening.
