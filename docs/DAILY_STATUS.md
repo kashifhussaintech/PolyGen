@@ -26,7 +26,7 @@ Hugging Face free ZeroGPU quota is limited (documented as 5 minutes/day for free
 - Git main branch was synchronized with origin/main before this commit.
 - Pending: live text-to-3D, GLB end-to-end, image-to-3D, WebGPU browser verification and production hardening.
 
-### 2026-12-02 — Real Text-to-3D Generation Milestone
+### 2026-12-02 ï¿½ Real Text-to-3D Generation Milestone
 
 - Successfully connected the backend to the hosted Hugging Face Shap-E GPU Space.
 - Submitted and completed a real text-to-3D generation job.
@@ -41,4 +41,24 @@ Hugging Face free ZeroGPU quota is limited (documented as 5 minutes/day for free
 - Vite production build: passed.
 - Remaining warnings: Starlette/httpx deprecation and large frontend bundle.
 - Image-to-3D generation and production deployment remain pending.
+
+## 2026-12-02 â€” Image-to-3D implementation
+
+- [x] Added Shap-E `image300M` generation to the GPU worker through a separate Gradio API endpoint: `/generate_from_image`.
+- [x] Preserved the existing text-to-3D `/generate` endpoint and backend text job flow.
+- [x] Added `POST /api/jobs/image` with multipart upload, PNG/JPG/WebP signature and decode validation, 10 MB limit, sanitized filenames, and server-derived content types.
+- [x] Added Pillow 13.0.0 for actual image decoding using the prebuilt `cp315-cp315-win_amd64` wheel on the existing Python 3.15.0 backend virtual environment. No virtual environment was deleted or recreated.
+- [x] Root cause fixed: the previous `<12` constraint selected Pillow 11.3.0, which has no Python 3.15 Windows wheel and attempted a source build without zlib headers.
+- [x] Added owned temporary-file cleanup on upload failure, generation success, and generation failure.
+- [x] Added a safe SQLite jobs migration for `input_type`, `image_filename`, `image_content_type`, and `image_size_bytes` without losing legacy rows.
+- [x] Reused GLB mesh validation, asset persistence, download, job history, gallery, and the existing 3D viewer for image jobs.
+- [x] Added React Text-to-3D and Image-to-3D modes, reference-image selection, client-side validation, preview, upload, and existing polling-based generation status.
+- [x] Added backend tests for image validation, upload limits, filename sanitization, SQLite migration, provider endpoints, GLB validation reuse, and temp cleanup. Tests fail closed if a real Hugging Face client is created.
+- [x] Added frontend image-validation tests.
+- Backend tests: 30 passed.
+- Frontend tests: 7 passed.
+- TypeScript check: passed.
+- Vite production build: passed.
+- Remaining warnings: Starlette/httpx deprecation and large frontend bundle.
+- Remaining work: deploy the updated ZeroGPU Space and run a real image-to-3D smoke test; manually verify the image upload and preview flow in a browser; production hardening remains pending.
 

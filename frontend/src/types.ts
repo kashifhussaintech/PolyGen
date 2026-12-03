@@ -1,4 +1,6 @@
-﻿export type Job = { id: string; prompt: string; status: 'queued'|'running'|'succeeded'|'failed'; provider: string; created_at: string; updated_at?: string; message?: string; asset_id?: string|null; error?: string|null }
+﻿export type JobInputType = 'text' | 'image'
+
+export type Job = { id: string; prompt: string; status: 'queued'|'running'|'succeeded'|'failed'; provider: string; created_at: string; updated_at?: string; message?: string; asset_id?: string|null; error?: string|null; input_type?: JobInputType; image_filename?: string|null; image_content_type?: string|null; image_size_bytes?: number|null }
 
 export type MeshValidation = {
   valid: boolean

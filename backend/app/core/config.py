@@ -16,6 +16,7 @@ GENERATION_PROVIDER = os.getenv("POLYGEN_GENERATION_PROVIDER", "huggingface_spac
 HF_SPACE_ID = os.getenv("POLYGEN_HF_SPACE_ID", "").strip()
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
 HF_API_NAME = os.getenv("POLYGEN_HF_API_NAME", "/generate").strip()
+HF_IMAGE_API_NAME = os.getenv("POLYGEN_HF_IMAGE_API_NAME", "/generate_from_image").strip()
 R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()

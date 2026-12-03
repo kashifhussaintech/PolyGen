@@ -20,7 +20,13 @@ def test_job_validation():
     response = client.post("/api/jobs", json={"prompt": "tiny"})
     assert response.status_code == 422
 
-def test_job_creation_and_polling():
+def test_job_creation_and_polling(monkeypatch):
+    import app.api.routes as routes
+
+    def fake_run_generation(job_id, prompt):
+        return None
+
+    monkeypatch.setattr(routes, "run_generation", fake_run_generation)
     response = client.post("/api/jobs", json={"prompt": "A small low-poly robot"})
     assert response.status_code == 202
     job = response.json()
@@ -28,6 +34,7 @@ def test_job_creation_and_polling():
     polled = client.get(f"/api/jobs/{job['id']}")
     assert polled.status_code == 200
     assert polled.json()["prompt"] == "A small low-poly robot"
+    assert polled.json()["input_type"] == "text"
 
 def test_unknown_job_is_404():
     response = client.get("/api/jobs/not-a-real-job")

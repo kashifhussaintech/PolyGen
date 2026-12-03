@@ -234,3 +234,153 @@
     justify-content: flex-start;
   }
 }
+
+/* Text-to-3D / Image-to-3D input modes */
+.mode-switch {
+  display: flex;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 4px;
+  border: 1px solid #252c40;
+  border-radius: 8px;
+  background: #0c101b;
+}
+
+.mode-switch button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #8992a7;
+  font: 500 11px 'DM Sans', sans-serif;
+  cursor: pointer;
+}
+
+.mode-switch button:hover:not(:disabled) {
+  color: #d8d3ff;
+  background: #1a1b2b;
+}
+
+.mode-switch button.active {
+  border-color: #51477f;
+  color: #d8d3ff;
+  background: #292440;
+}
+
+.mode-switch button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.image-input {
+  display: grid;
+  gap: 9px;
+}
+
+.image-dropzone {
+  position: relative;
+  min-height: 164px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 7px;
+  padding: 18px;
+  border: 1px dashed #3a4160;
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 50% 30%, #1a2034, #0c101b 75%);
+  color: #a99cff;
+  text-align: center;
+  cursor: pointer;
+}
+
+.image-dropzone:hover {
+  border-color: #7668c9;
+  background: radial-gradient(ellipse at 50% 30%, #202641, #0d111c 75%);
+}
+
+.image-dropzone input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.image-dropzone b {
+  color: #e4e0ff;
+  font-size: 12px;
+}
+
+.image-dropzone span {
+  color: #7e899e;
+  font-size: 10px;
+}
+
+.image-preview {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid #2a3041;
+  border-radius: 9px;
+  background: #111625;
+}
+
+.image-preview img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid #303750;
+  border-radius: 7px;
+  background: #090b12;
+}
+
+.image-preview-meta {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.image-preview-meta b {
+  overflow: hidden;
+  color: #eef0f7;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-preview-meta small {
+  color: #7e899e;
+  font: 9px 'DM Mono', monospace;
+}
+
+.image-remove {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #343b50;
+  border-radius: 6px;
+  background: #171c2b;
+  color: #929bb0;
+  cursor: pointer;
+}
+
+.image-remove:hover {
+  border-color: #6b5b9f;
+  color: #e4e0ff;
+  background: #25243b;
+}
+
+.image-guidance {
+  margin: 0;
+  color: #7e899e;
+  font-size: 10px;
+  line-height: 1.5;
+}

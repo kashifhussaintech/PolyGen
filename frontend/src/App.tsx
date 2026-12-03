@@ -1,14 +1,19 @@
-﻿import { useEffect, useState } from 'react'
-import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, Cuboid, Download, FolderOpen, Gauge, Layers3, LoaderCircle, Plus, Search, Settings2, Sparkles, WandSparkles, X } from 'lucide-react'
+﻿import { useEffect, useRef, useState } from 'react'
+import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, Cuboid, Download, FolderOpen, Gauge, ImagePlus, Layers3, LoaderCircle, Plus, Search, Settings2, Sparkles, WandSparkles, X } from 'lucide-react'
 import Scene from './components/Scene'
 import type { Asset, Job } from './types'
 import { isPromptValid } from './prompt'
+import { validateImageFile } from './image'
 
 const API = import.meta.env.VITE_API_BASE_URL || '/api'
 const examples = ['A low-poly sci-fi rover with chunky wheels', 'A cozy Japanese tea house, stylized game asset', 'A floating crystal with glowing cyan edges']
 
 export default function App() {
   const [prompt, setPrompt] = useState('')
+  const [mode, setMode] = useState<'text'|'image'>('text')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
@@ -40,18 +45,46 @@ export default function App() {
   }
   useEffect(() => { void refresh(); const id = window.setInterval(() => void refresh(), 5000); return () => window.clearInterval(id) }, [])
 
+  useEffect(() => {
+    if (!imageFile) { setImagePreview(null); return }
+    const url = URL.createObjectURL(imageFile)
+    setImagePreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [imageFile])
+
   async function generate() {
-    if (!isPromptValid(prompt) || busy) return
-    setBusy(true); setNotice('Submitting generation requestâ€¦')
+    if (busy) return
+    const selectedImage = imageFile
+    if (mode === 'text' && !isPromptValid(prompt)) return
+    if (mode === 'image' && !selectedImage) return
+    setBusy(true); setNotice(mode === 'text' ? 'Submitting generation request…' : 'Uploading reference image…')
     try {
-      const response = await fetch(`${API}/jobs`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
+      let response: Response
+      if (mode === 'text') {
+        response = await fetch(`${API}/jobs`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
+      } else {
+        if (!selectedImage) return
+        const form = new FormData()
+        form.append('image', selectedImage)
+        response = await fetch(`${API}/jobs/image`, { method: 'POST', body: form })
+      }
       const data = await response.json()
-      if (!response.ok) throw new Error(data.detail ?? 'Could not submit job')
+      if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not submit job')
       setNotice(data.message ?? 'Job submitted')
-      setPrompt('')
+      if (mode === 'text') setPrompt('')
+      else {
+        setImageFile(null)
+        if (imageInputRef.current) imageInputRef.current.value = ''
+      }
       await refresh()
     } catch (e) { setNotice(e instanceof Error ? e.message : 'Request failed') }
     finally { setBusy(false) }
+  }
+
+  function selectMode(nextMode: 'text'|'image') {
+    if (busy || nextMode === mode) return
+    setMode(nextMode)
+    setNotice(nextMode === 'text' ? 'Describe the 3D asset you want to create.' : 'Upload a clear reference image to guide image-to-3D generation.')
   }
 
   return <div className="app-shell">
@@ -74,24 +107,33 @@ export default function App() {
         <section className="page-heading"><div><div className="eyebrow"><Sparkles size={13}/> GENERATIVE 3D WORKSPACE</div><h1>Bring your ideas<br/><span>into 3D.</span></h1><p>Describe it. Generate it. Make it yours.</p></div><div className="heading-chip"><Activity size={15}/> Pipeline status <b>{health==='online'?'Ready':'Offline'}</b></div></section>
         <section className="studio-grid">
           <div className="left-column">
-            <div className="panel prompt-panel"><div className="panel-heading"><div className="step-icon"><WandSparkles size={17}/></div><div><h2>Describe your asset</h2><p>Be specific about shape, style, materials and mood.</p></div><span className="step-number">01</span></div>
-              <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="A stylized ancient stone golem with moss growing across its shoulders, hand-painted texturesâ€¦" maxLength={1200}/>
-              <div className="prompt-footer"><span>{prompt.length}/1200 characters</span><button className="subtle-button" onClick={()=>setPrompt('')}>Clear</button></div>
-              <div className="examples-label">TRY AN EXAMPLE</div><div className="example-list">{examples.map(x=><button key={x} onClick={()=>setPrompt(x)}>{x}<ArrowUpRight size={13}/></button>)}</div>
-              <button className="generate-button" onClick={generate} disabled={!isPromptValid(prompt)||busy}><span>{busy?<LoaderCircle className="spin" size={17}/>:<Sparkles size={17}/>}</span>{busy?'Submittingâ€¦':'Generate 3D asset'}<span className="generate-shortcut">â†µ</span></button>
-              <div className="provider-note"><span className="tiny-pulse"/> {health!=='online'?'Start the backend to submit a generation request':providerReady?'ZeroGPU provider connected Â· '+storageMode+' storage': 'Configure POLYGEN_HF_SPACE_ID to enable cloud generation'}</div>
+            <div className="panel prompt-panel"><div className="panel-heading"><div className="step-icon">{mode==='text'?<WandSparkles size={17}/>:<ImagePlus size={17}/>}</div><div><h2>{mode==='text'?'Describe your asset':'Upload a reference image'}</h2><p>{mode==='text'?'Be specific about shape, style, materials and mood.':'Use one clear view of the object you want to turn into 3D.'}</p></div><span className="step-number">01</span></div>
+              <div className="mode-switch" role="tablist" aria-label="Generation mode">
+                <button type="button" role="tab" aria-selected={mode==='text'} className={mode==='text'?'active':''} onClick={()=>selectMode('text')} disabled={busy}><WandSparkles size={14}/> Text-to-3D</button>
+                <button type="button" role="tab" aria-selected={mode==='image'} className={mode==='image'?'active':''} onClick={()=>selectMode('image')} disabled={busy}><ImagePlus size={14}/> Image-to-3D</button>
+              </div>
+              {mode==='text' ? <>
+                <textarea value={prompt} onChange={e=>setPrompt(e.target.value)} placeholder="A stylized ancient stone golem with moss growing across its shoulders, hand-painted textures…" maxLength={1200}/>
+                <div className="prompt-footer"><span>{prompt.length}/1200 characters</span><button className="subtle-button" onClick={()=>setPrompt('')}>Clear</button></div>
+                <div className="examples-label">TRY AN EXAMPLE</div><div className="example-list">{examples.map(x=><button key={x} onClick={()=>setPrompt(x)}>{x}<ArrowUpRight size={13}/></button>)}</div>
+              </> : <div className="image-input">
+                {imagePreview ? <div className="image-preview"><img src={imagePreview} alt="Reference upload preview"/><div className="image-preview-meta"><b>{imageFile?.name}</b><small>{imageFile ? `${(imageFile.size/1024/1024).toFixed(2)} MB · ${imageFile.type || 'image'}` : ''}</small></div><button type="button" className="image-remove" title="Remove image" onClick={()=>{setImageFile(null);if(imageInputRef.current)imageInputRef.current.value='';setNotice('Image removed. Upload another reference image.')}}><X size={15}/></button></div> : <label className="image-dropzone"><ImagePlus size={28}/><b>Choose a reference image</b><span>PNG, JPG or WebP · up to 10 MB</span><input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{const file=event.target.files?.[0];if(!file){setImageFile(null);return}const error=validateImageFile(file);if(error){setImageFile(null);event.target.value='';setNotice(error);return}setImageFile(file);setNotice('Reference image ready. Generate a 3D asset when ready.')}}/></label>}
+                <p className="image-guidance">Shap-E image300M reconstructs a single 3D object from one reference view. Use a clear, isolated subject.</p>
+              </div>}
+              <button className="generate-button" onClick={generate} disabled={busy||(mode==='text'?!isPromptValid(prompt):!imageFile)}><span>{busy?<LoaderCircle className="spin" size={17}/>:<Sparkles size={17}/>}</span>{busy?'Submitting…':mode==='text'?'Generate 3D asset':'Generate from image'}<span className="generate-shortcut">↵</span></button>
+              <div className="provider-note"><span className="tiny-pulse"/> {health!=='online'?'Start the backend to submit a generation request':providerReady?'ZeroGPU provider connected · '+storageMode+' storage': 'Configure POLYGEN_HF_SPACE_ID to enable cloud generation'}</div>
             </div>
             <div className="panel jobs-panel"><div className="section-title"><div><h2>Recent generations</h2><p>Your latest asset requests</p></div><button className="text-button" onClick={refresh}>Refresh <Activity size={13}/></button></div>
-              {jobs.length===0?<div className="empty-state"><div className="empty-icon"><Box size={20}/></div><b>No generations yet</b><span>Your submitted jobs will appear here.</span></div>:<div className="job-list">{jobs.slice(0,5).map(job=><div className="job-row" key={job.id}><div className="job-thumb"><Cuboid size={18}/></div><div className="job-info"><b>{job.prompt}</b><small>{job.provider} Â· {new Date(job.created_at).toLocaleString()}</small></div><span className={`job-status ${job.status}`}>{job.status}</span></div>)}</div>}
+              {jobs.length===0?<div className="empty-state"><div className="empty-icon"><Box size={20}/></div><b>No generations yet</b><span>Your submitted jobs will appear here.</span></div>:<div className="job-list">{jobs.slice(0,5).map(job=><div className="job-row" key={job.id}><div className="job-thumb">{job.input_type==='image'?<ImagePlus size={18}/>:<Cuboid size={18}/>}</div><div className="job-info"><b>{job.input_type==='image'?(job.image_filename??job.prompt):job.prompt}</b><small>{job.input_type==='image'?'image → 3D':'text → 3D'} · {job.provider} · {new Date(job.created_at).toLocaleString()}</small></div><span className={`job-status ${job.status}`}>{job.status}</span></div>)}</div>}
             </div>
           </div>
           <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit Â· Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Scene modelUrl={activeAssetUrl}/><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit Â· Zoom Â· Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
-            <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Prompt input</b><small>Natural language description</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Provider adapter Â· GPU inference</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation Â· optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB Â· GLTF Â· asset metadata</small></div><em>Queued</em></div></div></div>
+            <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Input</b><small>Text prompt or reference image</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Shap-E text300M / image300M</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation Â· optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB Â· GLTF Â· asset metadata</small></div><em>Queued</em></div></div></div>
           </div>
         </section>
         <div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('Workspace ready')}><X size={14}/></button></div>
       </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div><b>{assets.length} assets</b><span> Â· Stored in this workspace</span></div><div className="search-box"><Search size={15}/><input placeholder="Search assetsâ€¦" /></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:<div className="asset-grid">{assets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div>}
-      <footer className="footer"><span>POLYGEN <i>Â·</i> TEXT TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
+      <footer className="footer"><span>POLYGEN <i>Â·</i> TEXT + IMAGE TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
     </main>
   </div>
 }

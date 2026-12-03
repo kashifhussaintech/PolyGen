@@ -10,24 +10,46 @@ def _connect():
     con.execute("""CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY, prompt TEXT NOT NULL, status TEXT NOT NULL,
         provider TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-        message TEXT, asset_id TEXT, error TEXT
+        message TEXT, asset_id TEXT, error TEXT,
+        input_type TEXT NOT NULL DEFAULT 'text', image_filename TEXT,
+        image_content_type TEXT, image_size_bytes INTEGER
     )""")
-    # Upgrade databases created by the first scaffold.
+    # Upgrade databases created by the first scaffold without losing existing rows.
     cols = {row[1] for row in con.execute("PRAGMA table_info(jobs)").fetchall()}
-    for name, definition in [("updated_at", "TEXT"), ("asset_id", "TEXT"), ("error", "TEXT")]:
+    for name, definition in [
+        ("updated_at", "TEXT"),
+        ("asset_id", "TEXT"),
+        ("error", "TEXT"),
+        ("input_type", "TEXT NOT NULL DEFAULT 'text'"),
+        ("image_filename", "TEXT"),
+        ("image_content_type", "TEXT"),
+        ("image_size_bytes", "INTEGER"),
+    ]:
         if name not in cols:
             con.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
     con.commit()
     return con
 
-def create_job(prompt: str, provider: str):
+def create_job(
+    prompt: str,
+    provider: str,
+    *,
+    input_type: str = "text",
+    image_filename: str | None = None,
+    image_content_type: str | None = None,
+    image_size_bytes: int | None = None,
+):
     now = datetime.now(timezone.utc).isoformat()
     job = {"id": str(uuid.uuid4()), "prompt": prompt.strip(), "status": "queued",
            "provider": provider, "created_at": now, "updated_at": now,
-           "message": "Job accepted and waiting for a GPU worker.", "asset_id": None, "error": None}
+           "message": "Job accepted and waiting for a GPU worker.", "asset_id": None, "error": None,
+           "input_type": input_type, "image_filename": image_filename,
+           "image_content_type": image_content_type, "image_size_bytes": image_size_bytes}
+    columns = ("id","prompt","status","provider","created_at","updated_at","message","asset_id","error",
+               "input_type","image_filename","image_content_type","image_size_bytes")
     with _connect() as con:
-        con.execute("INSERT INTO jobs (id,prompt,status,provider,created_at,updated_at,message,asset_id,error) VALUES (?,?,?,?,?,?,?,?,?)",
-                    tuple(job[k] for k in ("id","prompt","status","provider","created_at","updated_at","message","asset_id","error")))
+        con.execute(f"INSERT INTO jobs ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+                    tuple(job[k] for k in columns))
     return job
 
 def update_job(job_id: str, **fields):
