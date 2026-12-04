@@ -26,6 +26,9 @@ def _ensure_assets_table(con):
     if "mesh_validation" not in columns:
         con.execute("ALTER TABLE assets ADD COLUMN mesh_validation TEXT")
 
+    if "quality_report" not in columns:
+        con.execute("ALTER TABLE assets ADD COLUMN quality_report TEXT")
+
 
 def list_assets():
     with sqlite3.connect(DATABASE_PATH) as con:
@@ -48,6 +51,15 @@ def list_assets():
         else:
             asset["mesh_validation"] = None
 
+        raw_quality = asset.get("quality_report")
+        if raw_quality:
+            try:
+                asset["quality_report"] = json.loads(raw_quality)
+            except (TypeError, json.JSONDecodeError):
+                asset["quality_report"] = None
+        else:
+            asset["quality_report"] = None
+
         assets.append(asset)
 
     return assets
@@ -55,6 +67,7 @@ def list_assets():
 
 def save_asset(asset: dict):
     validation = asset.get("mesh_validation")
+    quality_report = asset.get("quality_report")
 
     with sqlite3.connect(DATABASE_PATH) as con:
         _ensure_assets_table(con)
@@ -62,8 +75,9 @@ def save_asset(asset: dict):
             """
             INSERT INTO assets (
                 id, name, filename, format, created_at,
-                size_bytes, storage, object_key, mesh_validation
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                size_bytes, storage, object_key, mesh_validation,
+                quality_report
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 asset["id"],
@@ -75,5 +89,6 @@ def save_asset(asset: dict):
                 asset["storage"],
                 asset.get("object_key"),
                 json.dumps(validation) if validation is not None else None,
+                json.dumps(quality_report) if quality_report is not None else None,
             ),
         )

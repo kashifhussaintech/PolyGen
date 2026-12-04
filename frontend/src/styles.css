@@ -384,3 +384,84 @@
   font-size: 10px;
   line-height: 1.5;
 }
+/* Asset Quality Intelligence */
+.asset-quality {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid #2a3041;
+}
+
+.quality-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quality-heading span {
+  color: #8992a7;
+  font-size: 9px;
+}
+
+.quality-grade {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #dce0eb;
+  font: 500 10px 'DM Mono';
+}
+
+.quality-score {
+  color: #a99cff;
+  font: 600 19px 'Space Grotesk';
+}
+
+.quality-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.quality-meta > div {
+  display: grid;
+  gap: 3px;
+  padding: 7px;
+  background: #151a28;
+  border-radius: 5px;
+}
+
+.quality-meta span {
+  color: #727d92;
+  font: 8px 'DM Mono';
+}
+
+.quality-meta b {
+  color: #dce0eb;
+  font: 500 10px 'DM Mono';
+}
+
+.quality-warnings,
+.quality-recommendations {
+  display: grid;
+  gap: 5px;
+}
+
+.quality-warnings small,
+.quality-recommendations small {
+  color: #8992a7;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.quality-warnings b,
+.quality-recommendations b {
+  color: #cbd0df;
+  font-size: 9px;
+}
+
+.quality-unavailable {
+  color: #8992a7;
+  font-size: 9px;
+  line-height: 1.5;
+}

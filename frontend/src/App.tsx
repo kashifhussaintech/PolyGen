@@ -132,7 +132,51 @@ export default function App() {
           </div>
         </section>
         <div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('Workspace ready')}><X size={14}/></button></div>
-      </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div><b>{assets.length} assets</b><span> Â· Stored in this workspace</span></div><div className="search-box"><Search size={15}/><input placeholder="Search assetsâ€¦" /></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:<div className="asset-grid">{assets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div>}
+      </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div><b>{assets.length} assets</b><span> Â· Stored in this workspace</span></div><div className="search-box"><Search size={15}/><input placeholder="Search assetsâ€¦" /></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:<div className="asset-grid">{assets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}
+
+
+{a.quality_report?.available ? (
+  <div className="asset-quality">
+    <div className="quality-heading">
+      <span>GEOMETRY QUALITY</span>
+      <div className="quality-grade">
+        <b className="quality-score">{a.quality_report.score ?? "—"}</b>
+        <span>/100</span>
+        <span>{a.quality_report.grade ?? "Unrated"}</span>
+      </div>
+    </div>
+
+    <div className="quality-meta">
+      <div><span>COMPONENTS</span><b>{a.quality_report.connected_component_count ?? "—"}</b></div>
+      <div><span>WATERTIGHT</span><b>{a.quality_report.watertight_mesh_count ?? "—"} / {a.quality_report.mesh_count ?? "—"}</b></div>
+      <div><span>VERTICES</span><b>{(a.quality_report.vertex_count ?? 0).toLocaleString()}</b></div>
+      <div><span>FACES</span><b>{(a.quality_report.face_count ?? 0).toLocaleString()}</b></div>
+    </div>
+
+    {!!a.quality_report.warnings?.length && (
+      <div className="quality-warnings">
+        <b>Warnings</b>
+        {a.quality_report.warnings.map((warning, index) => (
+          <small key={`${a.id}-warning-${index}`}>• {warning}</small>
+        ))}
+      </div>
+    )}
+
+    {!!a.quality_report.recommendations?.length && (
+      <div className="quality-recommendations">
+        <b>Recommendations</b>
+        {a.quality_report.recommendations.map((recommendation, index) => (
+          <small key={`${a.id}-recommendation-${index}`}>• {recommendation}</small>
+        ))}
+      </div>
+    )}
+  </div>
+) : (
+  <small className="quality-unavailable">
+    {a.quality_report?.message ?? "Quality analysis unavailable for this asset"}
+  </small>
+)}
+<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div>}
       <footer className="footer"><span>POLYGEN <i>Â·</i> TEXT + IMAGE TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
     </main>
   </div>

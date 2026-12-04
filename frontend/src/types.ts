@@ -11,6 +11,23 @@ export type MeshValidation = {
   bounds: number[][]
 }
 
+export type AssetQualityReport = {
+  available: boolean
+  score?: number
+  grade?: string
+  mesh_count?: number
+  vertex_count?: number
+  face_count?: number
+  watertight_mesh_count?: number
+  connected_component_count?: number
+  warnings?: string[]
+  recommendations?: string[]
+  dimensions?: number[]
+  bounds?: number[][]
+  error?: string
+  message?: string
+}
+
 export type Asset = {
   id: string
   name: string
@@ -20,6 +37,7 @@ export type Asset = {
   size_bytes: number
   storage?: string
   mesh_validation?: MeshValidation | null
+  quality_report?: AssetQualityReport | null
 }
 
 export type ProviderStatus = { active_provider: string; gpu_space_configured: boolean; asset_storage: string; note: string }
