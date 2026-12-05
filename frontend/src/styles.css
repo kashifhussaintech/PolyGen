@@ -465,3 +465,22 @@
   font-size: 9px;
   line-height: 1.5;
 }
+
+
+/* Asset Library search, quality filters, and sorting */
+.library-toolbar{min-height:72px;height:auto;padding:12px 18px;gap:12px;align-items:center}
+.library-count{font-size:10px;color:#d0d5e3;white-space:nowrap}
+.library-filters{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.library-filters .search-box input{width:150px}
+.library-filter{display:flex;align-items:center;gap:6px;color:#8992a7;font-size:9px}
+.library-filter select{max-width:150px;background:#0b0f19;border:1px solid #2b3042;border-radius:6px;padding:7px 8px;color:#e6e9f2;font:10px 'DM Sans';outline:none}
+.library-filter select:focus,.search-box:focus-within{border-color:#8172d8}
+.library-no-results{min-height:270px}
+@media(max-width:760px){
+  .library-toolbar{align-items:stretch;flex-direction:column}
+  .library-filters{justify-content:stretch;width:100%}
+  .library-filters .search-box{flex:1;min-width:160px}
+  .library-filters .search-box input{width:100%;min-width:0}
+  .library-filter{flex:1}
+  .library-filter select{width:100%;max-width:none}
+}

@@ -1,9 +1,11 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, Cuboid, Download, FolderOpen, Gauge, ImagePlus, Layers3, LoaderCircle, Plus, Search, Settings2, Sparkles, WandSparkles, X } from 'lucide-react'
 import Scene from './components/Scene'
 import type { Asset, Job } from './types'
 import { isPromptValid } from './prompt'
 import { validateImageFile } from './image'
+import { filterAndSortAssets } from './asset-library'
+import type { AssetQualityFilter, AssetSort } from './asset-library'
 
 const API = import.meta.env.VITE_API_BASE_URL || '/api'
 const examples = ['A low-poly sci-fi rover with chunky wheels', 'A cozy Japanese tea house, stylized game asset', 'A floating crystal with glowing cyan edges']
@@ -16,11 +18,15 @@ export default function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [jobs, setJobs] = useState<Job[]>([])
   const [assets, setAssets] = useState<Asset[]>([])
+  const [assetSearch, setAssetSearch] = useState('')
+  const [qualityFilter, setQualityFilter] = useState<AssetQualityFilter>('all')
+  const [assetSort, setAssetSort] = useState<AssetSort>('newest')
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('Workspace ready')
   const [tab, setTab] = useState<'create'|'library'>('create')
   const activeAsset = assets.find(asset => asset.id === selectedAssetId) ?? assets[0]
+  const visibleAssets = filterAndSortAssets(assets, { query: assetSearch, quality: qualityFilter, sort: assetSort })
   const activeAssetUrl = activeAsset ? `${API}/assets/${activeAsset.id}/download` : undefined
   const [health, setHealth] = useState<'checking'|'online'|'offline'>('checking')
   const [providerReady, setProviderReady] = useState(false)
@@ -132,7 +138,7 @@ export default function App() {
           </div>
         </section>
         <div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('Workspace ready')}><X size={14}/></button></div>
-      </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div><b>{assets.length} assets</b><span> Â· Stored in this workspace</span></div><div className="search-box"><Search size={15}/><input placeholder="Search assetsâ€¦" /></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:<div className="asset-grid">{assets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}
+      </div> : <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div className="library-count"><b>{visibleAssets.length} of {assets.length} assets</b><span> · Stored in this workspace</span></div><div className="library-filters"><label className="search-box"><Search size={15}/><input aria-label="Search assets" value={assetSearch} onChange={event=>setAssetSearch(event.target.value)} placeholder="Search assets…" /></label><label className="library-filter"><span>Quality</span><select aria-label="Filter by quality" value={qualityFilter} onChange={event=>setQualityFilter(event.target.value as AssetQualityFilter)}><option value="all">All quality</option><option value="strong">Strong</option><option value="review">Review</option><option value="attention">Needs attention</option><option value="unavailable">Unavailable</option></select></label><label className="library-filter"><span>Sort</span><select aria-label="Sort assets" value={assetSort} onChange={event=>setAssetSort(event.target.value as AssetSort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="quality">Quality</option></select></label></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:visibleAssets.length===0?<div className="library-empty library-no-results"><div className="empty-icon"><Search size={22}/></div><h3>No matching assets</h3><p>Try another search or change the quality filter.</p><button className="secondary-button" onClick={()=>{setAssetSearch('');setQualityFilter('all');setAssetSort('newest')}}>Clear filters</button></div>:<div className="asset-grid">{visibleAssets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}
 
 
 {a.quality_report?.available ? (
