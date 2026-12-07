@@ -484,3 +484,28 @@
   .library-filter{flex:1}
   .library-filter select{width:100%;max-width:none}
 }
+
+/* POLYGEN_MOBILE_LIBRARY_NAV_FIX */
+@media (max-width: 720px) {
+  /* Keep the inactive workspace navigation icons reachable on phone widths. */
+  .sidebar .nav-item:not(.active) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
+    width: 100%;
+    min-height: 44px;
+    padding: 0;
+    font-size: 0;
+  }
+  .sidebar .nav-item:not(.active) svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+  }
+  .sidebar .nav-item:focus-visible {
+    outline: 2px solid #a99cff;
+    outline-offset: 2px;
+  }
+}

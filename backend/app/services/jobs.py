@@ -1,6 +1,6 @@
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from app.core.config import DATABASE_PATH
 
 def _connect():
@@ -67,7 +67,25 @@ def get_job(job_id: str):
         row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     return dict(row) if row else None
 
+def _expire_stale_queued_jobs():
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(minutes=15)).isoformat()
+    with _connect() as con:
+        con.execute(
+            """UPDATE jobs
+               SET status='failed', updated_at=?, message=?, error=?
+               WHERE status='queued' AND created_at < ?""",
+            (
+                now.isoformat(),
+                "This job never started. The API may have restarted before its in-process background task ran. Submit a new generation request.",
+                "StaleQueueError: queued for more than 15 minutes without entering running state.",
+                cutoff,
+            ),
+        )
+
+
 def list_jobs():
+    _expire_stale_queued_jobs()
     with _connect() as con:
         rows = con.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 50").fetchall()
     return [dict(row) for row in rows]

@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.core.config import HF_API_NAME, HF_IMAGE_API_NAME, HF_SPACE_ID, HF_TOKEN
+from app.core.config import HF_API_NAME, HF_CLIENT_TIMEOUT_SECONDS, HF_IMAGE_API_NAME, HF_SPACE_ID, HF_TOKEN
 
 
 class HuggingFaceSpaceProvider:
@@ -13,7 +13,7 @@ class HuggingFaceSpaceProvider:
             from gradio_client import Client
         except ImportError as exc:
             raise RuntimeError("Install gradio_client to call the GPU Space") from exc
-        return Client(HF_SPACE_ID, hf_token=HF_TOKEN or None, verbose=False)
+        return Client(HF_SPACE_ID, hf_token=HF_TOKEN or None, verbose=False, httpx_kwargs={"timeout": HF_CLIENT_TIMEOUT_SECONDS})
 
     @staticmethod
     def _resolve_generated_file(result) -> str:
