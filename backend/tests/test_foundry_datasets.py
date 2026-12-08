@@ -1,0 +1,138 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app.services.foundry as foundry
+import app.services.foundry_datasets as datasets
+from app.main import app
+
+
+@pytest.fixture
+def foundry_client(tmp_path, monkeypatch):
+    database = tmp_path / "foundry-test.db"
+    storage = tmp_path / "datasets"
+    monkeypatch.setattr(foundry, "DATABASE_PATH", database)
+    monkeypatch.setattr(datasets, "DATABASE_PATH", database)
+    monkeypatch.setattr(datasets, "DATASET_STORAGE_DIR", storage)
+    project = foundry.create_project("Dataset test workspace")
+    return TestClient(app), project, storage
+
+
+def test_csv_upload_persists_schema_validation_and_preview(foundry_client):
+    client, project, storage = foundry_client
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("training.csv", b"text,label\nhello,1\n,0\n", "text/csv")},
+    )
+    assert response.status_code == 201
+    dataset = response.json()
+    assert dataset["format"] == "csv"
+    assert dataset["row_count"] == 2
+    assert dataset["schema"]["column_count"] == 2
+    assert dataset["validation"]["missing_value_count"] == 1
+    assert dataset["status"] == "needs_review"
+    assert len(dataset["preview"]) == 2
+    assert list(storage.glob("*.csv"))
+
+    listed = client.get("/api/foundry/datasets", params={"project_id": project["id"]})
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["id"] == dataset["id"]
+    preview = client.get(f"/api/foundry/datasets/{dataset['id']}/preview")
+    assert preview.status_code == 200
+    assert preview.json()["rows"][0]["text"] == "hello"
+
+
+@pytest.mark.parametrize(
+    ("filename", "content", "expected_format"),
+    [
+        ("records.json", b'[{"name":"Ada","score":9},{"name":"Lin","score":10}]', "json"),
+        ("records.jsonl", b'{"name":"Ada"}\n{"name":"Lin"}\n', "jsonl"),
+    ],
+)
+def test_json_and_jsonl_formats_are_supported(foundry_client, filename, content, expected_format):
+    client, project, _ = foundry_client
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": (filename, content, "application/json")},
+    )
+    assert response.status_code == 201
+    assert response.json()["format"] == expected_format
+    assert response.json()["row_count"] == 2
+
+
+def test_upload_rejects_unsupported_extension(foundry_client):
+    client, project, _ = foundry_client
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("payload.exe", b"not a dataset", "application/octet-stream")},
+    )
+    assert response.status_code == 422
+    assert "Unsupported dataset format" in response.json()["detail"]
+
+
+def test_upload_rejects_malformed_jsonl_without_persisting(foundry_client):
+    client, project, _ = foundry_client
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("broken.jsonl", b'{"ok":true}\nnot-json\n', "application/json")},
+    )
+    assert response.status_code == 422
+    assert "line 2" in response.json()["detail"]
+    assert client.get("/api/foundry/datasets").json()["items"] == []
+
+
+def test_upload_requires_existing_project(foundry_client):
+    client, _, _ = foundry_client
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": "missing-project"},
+        files={"file": ("training.csv", b"x,y\n1,2\n", "text/csv")},
+    )
+    assert response.status_code == 404
+
+
+def test_dataset_cannot_be_linked_to_a_model_in_another_project(foundry_client):
+    client, project, _ = foundry_client
+    other_project = foundry.create_project("Another workspace")
+    model = foundry.create_model(
+        name="Unrelated model",
+        task_type="text-generation",
+        framework="transformers",
+        project_id=other_project["id"],
+    )
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"], "model_id": model["id"]},
+        files={"file": ("training.csv", b"text\nhello\n", "text/csv")},
+    )
+    assert response.status_code == 422
+    assert "does not belong" in response.json()["detail"]
+
+
+def test_upload_enforces_size_limit(foundry_client, monkeypatch):
+    client, project, _ = foundry_client
+    monkeypatch.setattr(datasets, "MAX_DATASET_BYTES", 16)
+    response = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("large.csv", b"column\n12345678901234567890\n", "text/csv")},
+    )
+    assert response.status_code == 413
+
+
+def test_preview_limit_is_bounded(foundry_client):
+    client, project, _ = foundry_client
+    uploaded = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("training.csv", b"x\n1\n2\n", "text/csv")},
+    )
+    dataset_id = uploaded.json()["id"]
+    response = client.get(
+        f"/api/foundry/datasets/{dataset_id}/preview",
+        params={"limit": 101},
+    )
+    assert response.status_code == 422

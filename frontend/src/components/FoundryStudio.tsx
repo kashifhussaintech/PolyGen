@@ -1,0 +1,414 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Database,
+  FileSpreadsheet,
+  FolderPlus,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
+import './FoundryStudio.css'
+
+type Project = { id: string; name: string; description?: string }
+type Model = { id: string; name: string; task_type: string; project_id: string | null }
+type DatasetColumn = {
+  name: string
+  inferred_type: string
+  missing_count: number
+  missing_percent: number
+}
+type Dataset = {
+  id: string
+  project_id: string
+  model_id?: string | null
+  original_filename: string
+  format: string
+  size_bytes: number
+  row_count: number
+  column_count: number
+  status: string
+  created_at: string
+  schema: { columns: DatasetColumn[]; column_count: number; row_count: number }
+  validation: {
+    is_valid: boolean
+    checked_rows: number
+    missing_value_count: number
+    duplicate_row_count: number
+    warnings: string[]
+  }
+  preview?: Record<string, unknown>[]
+}
+type Preview = { rows: Record<string, unknown>[]; limit: number; row_count: number }
+
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+const ACCEPTED_EXTENSIONS = ['.csv', '.json', '.jsonl']
+
+async function readResponse<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    const detail = typeof body?.detail === 'string' ? body.detail : 'Request failed (' + response.status + ')'
+    throw new Error(detail)
+  }
+  return body as T
+}
+
+function formatBytes(size: number) {
+  if (size < 1024) return size + ' B'
+  if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB'
+  return (size / (1024 * 1024)).toFixed(2) + ' MB'
+}
+
+function displayValue(value: unknown) {
+  if (value === null || value === undefined || value === '') return '—'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+export default function FoundryStudio({ apiBase }: { apiBase: string }) {
+  const [projects, setProjects] = useState<Project[]>([])
+  const [models, setModels] = useState<Model[]>([])
+  const [datasets, setDatasets] = useState<Dataset[]>([])
+  const [projectId, setProjectId] = useState('')
+  const [modelId, setModelId] = useState('')
+  const [projectName, setProjectName] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [selectedDatasetId, setSelectedDatasetId] = useState('')
+  const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  const selectedProject = useMemo(
+    () => projects.find(project => project.id === projectId) ?? null,
+    [projects, projectId],
+  )
+
+  async function loadProjects() {
+    setLoading(true)
+    setError('')
+    try {
+      const response = await fetch(apiBase + '/foundry/projects')
+      const result = await readResponse<{ items: Project[] }>(response)
+      setProjects(result.items ?? [])
+      setProjectId(current => current || result.items?.[0]?.id || '')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load Foundry projects')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadProjectData(targetProjectId: string) {
+    if (!targetProjectId) {
+      setModels([])
+      setDatasets([])
+      setActiveDataset(null)
+      setSelectedDatasetId('')
+      setPreview(null)
+      return
+    }
+    setError('')
+    try {
+      const [modelResponse, datasetResponse] = await Promise.all([
+        fetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
+        fetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
+      ])
+      const [modelResult, datasetResult] = await Promise.all([
+        readResponse<{ items: Model[] }>(modelResponse),
+        readResponse<{ items: Dataset[] }>(datasetResponse),
+      ])
+      const nextDatasets = datasetResult.items ?? []
+      setModels(modelResult.items ?? [])
+      setDatasets(nextDatasets)
+      setSelectedDatasetId(current =>
+        nextDatasets.some(dataset => dataset.id === current) ? current : nextDatasets[0]?.id ?? '',
+      )
+      setActiveDataset(current =>
+        nextDatasets.find(dataset => dataset.id === current?.id) ?? nextDatasets[0] ?? null,
+      )
+      setPreview(null)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load project datasets')
+    }
+  }
+
+  useEffect(() => { void loadProjects() }, [])
+  useEffect(() => { void loadProjectData(projectId) }, [projectId])
+
+  async function createProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = projectName.trim()
+    if (!name || busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(apiBase + '/foundry/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      })
+      const project = await readResponse<Project>(response)
+      setProjects(current => [project, ...current.filter(item => item.id !== project.id)])
+      setProjectId(project.id)
+      setProjectName('')
+      setNotice('Workspace "' + project.name + '" created.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create workspace')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function chooseFile(file: File | null) {
+    setError('')
+    setNotice('')
+    if (!file) {
+      setSelectedFile(null)
+      return
+    }
+    const extension = '.' + (file.name.split('.').pop()?.toLowerCase() ?? '')
+    if (!ACCEPTED_EXTENSIONS.includes(extension)) {
+      setSelectedFile(null)
+      setError('Choose a CSV, JSON or JSONL dataset.')
+      return
+    }
+    if (file.size === 0) {
+      setSelectedFile(null)
+      setError('The selected file is empty.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setSelectedFile(null)
+      setError('The maximum dataset upload size is 20 MB.')
+      return
+    }
+    setSelectedFile(file)
+  }
+
+  async function uploadDataset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!selectedFile || !projectId || busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const form = new FormData()
+      form.append('project_id', projectId)
+      if (modelId) form.append('model_id', modelId)
+      form.append('file', selectedFile)
+      const response = await fetch(apiBase + '/foundry/datasets', { method: 'POST', body: form })
+      const dataset = await readResponse<Dataset>(response)
+      setDatasets(current => [dataset, ...current.filter(item => item.id !== dataset.id)])
+      setSelectedDatasetId(dataset.id)
+      setActiveDataset(dataset)
+      setPreview({
+        rows: dataset.preview ?? [],
+        limit: dataset.preview?.length ?? 20,
+        row_count: dataset.row_count,
+      })
+      setSelectedFile(null)
+      setModelId('')
+      setNotice('Registered ' + dataset.original_filename + ' successfully.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Dataset upload failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function selectDataset(dataset: Dataset) {
+    setSelectedDatasetId(dataset.id)
+    setActiveDataset(dataset)
+    setPreview(null)
+    setError('')
+    try {
+      const response = await fetch(
+        apiBase + '/foundry/datasets/' + encodeURIComponent(dataset.id) + '/preview?limit=20',
+      )
+      const result = await readResponse<Preview & { dataset_id: string }>(response)
+      setPreview(result)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load dataset preview')
+    }
+  }
+
+  return (
+    <div className="content foundry-content">
+      <section className="foundry-heading">
+        <div>
+          <div className="eyebrow"><Database size={13} /> AI MODEL FOUNDRY</div>
+          <h1>Dataset <span>Studio.</span></h1>
+          <p>Bring training data into a workspace, inspect its structure and catch data-quality issues before training.</p>
+        </div>
+        <button className="foundry-refresh" type="button" onClick={() => { void loadProjects(); if (projectId) void loadProjectData(projectId) }} disabled={loading || busy}>
+          <RefreshCw size={15} /> Refresh
+        </button>
+      </section>
+
+      {error && <div className="foundry-alert error" role="alert"><AlertCircle size={16} />{error}</div>}
+      {notice && <div className="foundry-alert success" role="status"><CheckCircle2 size={16} />{notice}</div>}
+
+      <section className="foundry-workspace-grid">
+        <div className="foundry-panel foundry-upload-panel">
+          <div className="foundry-panel-title">
+            <div className="foundry-icon"><Upload size={17} /></div>
+            <div><h2>Register a dataset</h2><p>Upload structured data and inspect it before training.</p></div>
+            <span className="foundry-step">01</span>
+          </div>
+
+          <label className="foundry-field">
+            <span>Project workspace</span>
+            <select value={projectId} onChange={event => { setProjectId(event.target.value); setModelId('') }} disabled={loading || busy}>
+              <option value="">Select a workspace</option>
+              {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+            </select>
+          </label>
+
+          <form className="foundry-create-project" onSubmit={createProject}>
+            <input
+              value={projectName}
+              onChange={event => setProjectName(event.target.value)}
+              maxLength={120}
+              placeholder="New workspace name"
+              aria-label="New workspace name"
+            />
+            <button type="submit" disabled={!projectName.trim() || busy}><FolderPlus size={14} /> Create</button>
+          </form>
+
+          <label className="foundry-field">
+            <span>Link to model <em>Optional</em></span>
+            <select value={modelId} onChange={event => setModelId(event.target.value)} disabled={!projectId || busy}>
+              <option value="">No model selected</option>
+              {models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.task_type}</option>)}
+            </select>
+          </label>
+
+          <form onSubmit={uploadDataset}>
+            <label className={'foundry-file-drop ' + (selectedFile ? 'has-file' : '')}>
+              <FileSpreadsheet size={25} />
+              <strong>{selectedFile?.name ?? 'Choose a dataset file'}</strong>
+              <span>{selectedFile ? formatBytes(selectedFile.size) + ' · ' + selectedFile.name.split('.').pop()?.toUpperCase() : 'CSV, JSON or JSONL · Maximum 20 MB'}</span>
+              <input
+                type="file"
+                accept=".csv,.json,.jsonl,text/csv,application/json"
+                onChange={event => chooseFile(event.target.files?.[0] ?? null)}
+                disabled={!projectId || busy}
+              />
+            </label>
+            <div className="foundry-upload-footer">
+              <small>Files are stored separately from generated 3D assets. Original filenames are never used as storage paths.</small>
+              <button type="submit" disabled={!selectedFile || !projectId || busy}>
+                {busy ? 'Processing…' : 'Upload and inspect'}
+              </button>
+            </div>
+          </form>
+          {!projects.length && !loading && (
+            <div className="foundry-empty-inline">Create a workspace above to start registering datasets.</div>
+          )}
+        </div>
+
+        <div className="foundry-panel foundry-overview-panel">
+          <div className="foundry-panel-title">
+            <div className="foundry-icon"><Database size={17} /></div>
+            <div><h2>Workspace overview</h2><p>{selectedProject?.name ?? 'Select or create a project workspace'}</p></div>
+          </div>
+          <div className="foundry-stats">
+            <div><strong>{datasets.length}</strong><span>Datasets</span></div>
+            <div><strong>{models.length}</strong><span>Models</span></div>
+            <div><strong>{datasets.reduce((sum, item) => sum + item.row_count, 0).toLocaleString()}</strong><span>Rows indexed</span></div>
+          </div>
+          <div className="foundry-format-note">
+            <div><CheckCircle2 size={15} /><span>Schema and missing-value inspection</span></div>
+            <div><CheckCircle2 size={15} /><span>Duplicate-row warnings</span></div>
+            <div><CheckCircle2 size={15} /><span>Bounded data preview</span></div>
+            <div><AlertTriangle size={15} /><span>Training execution is a separate milestone</span></div>
+          </div>
+          <div className="foundry-storage-note">
+            <b>Dataset safety limits</b>
+            <span>20 MB per file · 100,000 rows · 1,000 columns · UTF-8</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="foundry-panel foundry-datasets-panel">
+        <div className="foundry-list-heading">
+          <div><h2>Registered datasets</h2><p>{selectedProject ? 'Datasets in ' + selectedProject.name : 'Choose a project to view its datasets'}</p></div>
+          <span>{datasets.length} total</span>
+        </div>
+        {loading ? (
+          <div className="foundry-empty-inline">Loading workspaces…</div>
+        ) : datasets.length === 0 ? (
+          <div className="foundry-empty-state"><Database size={25} /><strong>No datasets registered yet</strong><span>Upload CSV, JSON or JSONL data to start your first dataset workspace.</span></div>
+        ) : (
+          <div className="foundry-dataset-layout">
+            <div className="foundry-dataset-list">
+              {datasets.map(dataset => (
+                <button
+                  type="button"
+                  key={dataset.id}
+                  className={'foundry-dataset-item ' + (selectedDatasetId === dataset.id ? 'selected' : '')}
+                  onClick={() => void selectDataset(dataset)}
+                >
+                  <div className="foundry-dataset-file"><FileSpreadsheet size={17} /></div>
+                  <div className="foundry-dataset-name"><strong>{dataset.original_filename}</strong><span>{dataset.format.toUpperCase()} · {dataset.row_count.toLocaleString()} rows · {formatBytes(dataset.size_bytes)}</span></div>
+                  <span className={'foundry-status ' + dataset.status}>{dataset.status === 'ready' ? 'Ready' : 'Review'}</span>
+                </button>
+              ))}
+            </div>
+
+            {activeDataset && (
+              <div className="foundry-dataset-detail">
+                <div className="foundry-detail-heading">
+                  <div><strong>{activeDataset.original_filename}</strong><span>{activeDataset.row_count.toLocaleString()} rows · {activeDataset.column_count} columns</span></div>
+                  <span className={'foundry-status ' + activeDataset.status}>{activeDataset.status === 'ready' ? 'Ready' : 'Needs review'}</span>
+                </div>
+
+                {!!activeDataset.validation?.warnings?.length && (
+                  <div className="foundry-validation-warning">
+                    <AlertTriangle size={15} />
+                    <div>{activeDataset.validation.warnings.map(warning => <span key={warning}>{warning}</span>)}</div>
+                  </div>
+                )}
+
+                <div className="foundry-schema-table-wrap">
+                  <table className="foundry-schema-table">
+                    <thead><tr><th>Column</th><th>Type</th><th>Missing</th></tr></thead>
+                    <tbody>
+                      {activeDataset.schema.columns.map(column => (
+                        <tr key={column.name}><td>{column.name}</td><td>{column.inferred_type}</td><td>{column.missing_count.toLocaleString()} ({column.missing_percent}%)</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {preview && (
+                  <div className="foundry-preview">
+                    <div className="foundry-preview-title"><strong>Data preview</strong><span>Showing {preview.rows.length} of {preview.row_count.toLocaleString()} rows</span></div>
+                    <div className="foundry-preview-table-wrap">
+                      <table className="foundry-preview-table">
+                        <thead><tr>{activeDataset.schema.columns.map(column => <th key={column.name}>{column.name}</th>)}</tr></thead>
+                        <tbody>
+                          {preview.rows.map((row, index) => (
+                            <tr key={activeDataset.id + '-' + index}>
+                              {activeDataset.schema.columns.map(column => <td key={column.name}>{displayValue(row[column.name])}</td>)}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}

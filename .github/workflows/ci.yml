@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: '3.11'
       - run: pip install -r backend/requirements.txt
-      - run: pytest -q
+      - run: python -m pytest -q
         working-directory: backend
   frontend:
     runs-on: ubuntu-latest
