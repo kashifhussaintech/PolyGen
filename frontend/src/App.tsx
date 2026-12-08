@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, Cuboid, Download, FolderOpen, Gauge, ImagePlus, Layers3, LoaderCircle, Plus, Search, Settings2, Sparkles, WandSparkles, X } from 'lucide-react'
-import Scene from './components/Scene'
-import FoundryStudio from './components/FoundryStudio'
+const Scene = lazy(() => import('./components/Scene'))
+const FoundryStudio = lazy(() => import('./components/FoundryStudio'))
 import type { Asset, Job } from './types'
 import { isPromptValid } from './prompt'
 import { validateImageFile } from './image'
@@ -134,7 +134,7 @@ export default function App() {
               {jobs.length===0?<div className="empty-state"><div className="empty-icon"><Box size={20}/></div><b>No generations yet</b><span>Your submitted jobs will appear here.</span></div>:<div className="job-list">{jobs.slice(0,5).map(job=><div className="job-row" key={job.id}><div className="job-thumb">{job.input_type==='image'?<ImagePlus size={18}/>:<Cuboid size={18}/>}</div><div className="job-info"><b>{job.input_type==='image'?(job.image_filename??job.prompt):job.prompt}</b><small>{job.input_type==='image'?'image → 3D':'text → 3D'} · {job.provider} · {new Date(job.created_at).toLocaleString()}</small></div><span className={`job-status ${job.status}`}>{job.status}</span></div>)}</div>}
             </div>
           </div>
-          <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit Â· Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Scene modelUrl={activeAssetUrl}/><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit Â· Zoom Â· Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
+          <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit Â· Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Suspense fallback={<div role="status" className="scene-loading">Loading 3D viewport…</div>}><Scene modelUrl={activeAssetUrl}/></Suspense><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit Â· Zoom Â· Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
             <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Input</b><small>Text prompt or reference image</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Shap-E text300M / image300M</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation Â· optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB Â· GLTF Â· asset metadata</small></div><em>Queued</em></div></div></div>
           </div>
         </section>
@@ -183,7 +183,7 @@ export default function App() {
     {a.quality_report?.message ?? "Quality analysis unavailable for this asset"}
   </small>
 )}
-<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div> : <FoundryStudio apiBase={API} />}
+<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div> : <Suspense fallback={<div className="content"><div className="panel" role="status">Loading AI Model Foundry…</div></div>}><FoundryStudio apiBase={API} /></Suspense>}
       <footer className="footer"><span>POLYGEN <i>Â·</i> TEXT + IMAGE TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
     </main>
   </div>
