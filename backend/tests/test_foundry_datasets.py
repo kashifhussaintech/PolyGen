@@ -69,7 +69,7 @@ def test_upload_rejects_unsupported_extension(foundry_client):
         files={"file": ("payload.exe", b"not a dataset", "application/octet-stream")},
     )
     assert response.status_code == 422
-    assert "CSV, JSON or JSONL" in response.json()["detail"]
+    assert "Unsupported dataset format" in response.json()["detail"]
 
 
 def test_upload_rejects_malformed_jsonl_without_persisting(foundry_client):
