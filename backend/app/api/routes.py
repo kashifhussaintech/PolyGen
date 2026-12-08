@@ -92,3 +92,114 @@ def download_asset(asset_id: str):
     try: path = get_asset_path(asset["filename"])
     except (ValueError, FileNotFoundError): raise HTTPException(status_code=404, detail="Asset file not found")
     return FileResponse(path, filename=asset["filename"], media_type="application/octet-stream")
+
+# ---------------------------------------------------------------------------
+# PolyGen AI Model Foundry: initial project and model metadata APIs.
+# These endpoints manage configuration and version metadata only. They do not
+# start training; training jobs will be added through a separate worker engine.
+from typing import Literal
+from app.services import foundry as foundry_service
+
+
+class FoundryProjectRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=2000)
+
+
+class FoundryModelRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    task_type: str = Field(min_length=2, max_length=80)
+    framework: str = Field(min_length=2, max_length=40)
+    project_id: str | None = None
+    description: str = Field(default="", max_length=2000)
+    base_model: str | None = Field(default=None, max_length=300)
+    configuration: dict = Field(default_factory=dict)
+
+
+class FoundryModelUpdate(BaseModel):
+    lifecycle_status: Literal["draft", "configured", "training", "ready", "archived"] | None = None
+    configuration: dict | None = None
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class FoundryVersionRequest(BaseModel):
+    notes: str = Field(default="", max_length=2000)
+
+
+@router.get("/foundry/catalog")
+def get_foundry_catalog():
+    return {"items": foundry_service.catalog()}
+
+
+@router.post("/foundry/projects", status_code=201)
+def create_foundry_project(payload: FoundryProjectRequest):
+    try:
+        return foundry_service.create_project(payload.name, payload.description)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/foundry/projects")
+def get_foundry_projects():
+    return {"items": foundry_service.list_projects()}
+
+
+@router.get("/foundry/projects/{project_id}")
+def get_foundry_project(project_id: str):
+    project = foundry_service.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Foundry project not found")
+    return project
+
+
+@router.post("/foundry/models", status_code=201)
+def create_foundry_model(payload: FoundryModelRequest):
+    try:
+        return foundry_service.create_model(**payload.model_dump())
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/foundry/models")
+def get_foundry_models(project_id: str | None = None):
+    return {"items": foundry_service.list_models(project_id)}
+
+
+@router.get("/foundry/models/{model_id}")
+def get_foundry_model(model_id: str):
+    model = foundry_service.get_model(model_id)
+    if not model:
+        raise HTTPException(status_code=404, detail="Foundry model not found")
+    return model
+
+
+@router.patch("/foundry/models/{model_id}")
+def patch_foundry_model(model_id: str, payload: FoundryModelUpdate):
+    try:
+        model = foundry_service.update_model(model_id, **payload.model_dump(exclude_unset=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not model:
+        raise HTTPException(status_code=404, detail="Foundry model not found")
+    return model
+
+
+@router.post("/foundry/models/{model_id}/versions", status_code=201)
+def create_foundry_model_version(model_id: str, payload: FoundryVersionRequest):
+    try:
+        version = foundry_service.create_model_version(model_id, payload.notes)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not version:
+        raise HTTPException(status_code=404, detail="Foundry model not found")
+    return version
+
+
+@router.get("/foundry/models/{model_id}/versions")
+def get_foundry_model_versions(model_id: str):
+    versions = foundry_service.list_model_versions(model_id)
+    if versions is None:
+        raise HTTPException(status_code=404, detail="Foundry model not found")
+    return {"items": versions}
