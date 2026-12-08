@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from app.core.config import GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
@@ -203,3 +203,60 @@ def get_foundry_model_versions(model_id: str):
     if versions is None:
         raise HTTPException(status_code=404, detail="Foundry model not found")
     return {"items": versions}
+
+
+# ---------------------------------------------------------------------------
+# PolyGen AI Model Foundry: Dataset Studio APIs.
+from app.services import foundry_datasets as foundry_datasets_service
+
+
+@router.post("/foundry/datasets", status_code=201)
+async def upload_foundry_dataset(
+    project_id: str = Form(...),
+    model_id: str | None = Form(default=None),
+    file: UploadFile = File(...),
+):
+    try:
+        content = await file.read(foundry_datasets_service.MAX_DATASET_BYTES + 1)
+    finally:
+        await file.close()
+
+    try:
+        return foundry_datasets_service.register_dataset(
+            project_id=project_id,
+            model_id=model_id or None,
+            filename=file.filename or "dataset",
+            content=content,
+        )
+    except foundry_datasets_service.DatasetTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/datasets")
+def get_foundry_datasets(project_id: str | None = None):
+    return {"items": foundry_datasets_service.list_datasets(project_id)}
+
+
+@router.get("/foundry/datasets/{dataset_id}/preview")
+def get_foundry_dataset_preview(dataset_id: str, limit: int = 20):
+    try:
+        preview = foundry_datasets_service.get_dataset_preview(dataset_id, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    if preview is None:
+        raise HTTPException(status_code=404, detail="Foundry dataset not found")
+    return preview
+
+
+@router.get("/foundry/datasets/{dataset_id}")
+def get_foundry_dataset(dataset_id: str):
+    dataset = foundry_datasets_service.get_dataset(dataset_id)
+    if dataset is None:
+        raise HTTPException(status_code=404, detail="Foundry dataset not found")
+    return dataset
