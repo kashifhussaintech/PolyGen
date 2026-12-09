@@ -124,9 +124,10 @@ def _transformer_classification(context: dict[str, Any], model_dir: Path) -> dic
 
     inputs = context.get("request", {}).get("inputs") or {}
     texts = _texts(inputs)
+    model_path = model_dir / "model" if (model_dir / "model" / "config.json").is_file() else model_dir
     try:
-        tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True, use_fast=True)
-        model = AutoModelForSequenceClassification.from_pretrained(model_dir, local_files_only=True)
+        tokenizer = AutoTokenizer.from_pretrained(model_path, local_files_only=True, use_fast=True)
+        model = AutoModelForSequenceClassification.from_pretrained(model_path, local_files_only=True)
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model.to(device)
         model.eval()
@@ -197,6 +198,7 @@ def _qlora_generation(context: dict[str, Any], model_dir: Path) -> dict[str, Any
         tokenizer = AutoTokenizer.from_pretrained(base_model, token=token, use_fast=True)
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
+        tokenizer.padding_side = "left"
         quantization = BitsAndBytesConfig(
             load_in_4bit=True,
             bnb_4bit_quant_type="nf4",
@@ -225,9 +227,9 @@ def _qlora_generation(context: dict[str, Any], model_dir: Path) -> dict[str, Any
         with torch.no_grad():
             generated = model.generate(**encoded, **kwargs)
         decoded = []
-        for index, sequence in enumerate(generated):
-            prompt_length = int(encoded["attention_mask"][index].sum().item())
-            decoded.append(tokenizer.decode(sequence[prompt_length:], skip_special_tokens=True))
+        prompt_width = int(encoded["input_ids"].shape[1])
+        for sequence in generated:
+            decoded.append(tokenizer.decode(sequence[prompt_width:], skip_special_tokens=True))
         return {"generations": decoded, "device": "cuda", "base_model": base_model}
     except InferenceAdapterError:
         raise
