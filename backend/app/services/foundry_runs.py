@@ -331,10 +331,11 @@ def _assert_worker_run(con, run_id, worker_id, lease_token=None):
         raise ValueError("Only running experiments can be completed or failed")
     if row["worker_id"] != worker_id:
         raise PermissionError("Experiment run is owned by a different worker")
-    if lease_token is not None and (
-        not row["lease_token"] or not hmac.compare_digest(row["lease_token"], lease_token)
+    if row["lease_token"] and (
+        not isinstance(lease_token, str)
+        or not hmac.compare_digest(row["lease_token"], lease_token)
     ):
-        raise PermissionError("Worker lease token is invalid")
+        raise PermissionError("Worker lease token is required or invalid")
     return row
 
 
