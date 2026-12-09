@@ -1,6 +1,7 @@
 FROM python:3.11-slim
 
 ARG INSTALL_TRANSFORMERS=false
+ARG INSTALL_LLM=false
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -15,7 +16,8 @@ COPY requirements.txt ./requirements.txt
 COPY requirements-transformers.txt ./requirements-transformers.txt
 RUN python -m pip install --upgrade pip \
     && pip install -r requirements.txt \
-    && if [ "$INSTALL_TRANSFORMERS" = "true" ]; then pip install -r requirements-transformers.txt; fi
+    && if [ "$INSTALL_LLM" = "true" ]; then pip install -r requirements-llm.txt; \
+       elif [ "$INSTALL_TRANSFORMERS" = "true" ]; then pip install -r requirements-transformers.txt; fi
 
 COPY polygen_worker ./polygen_worker
 RUN useradd --system --uid 10001 --create-home polygen \
