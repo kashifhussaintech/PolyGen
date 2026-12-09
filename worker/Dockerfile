@@ -14,6 +14,7 @@ RUN apt-get update \
 WORKDIR /opt/polygen-worker
 COPY requirements.txt ./requirements.txt
 COPY requirements-transformers.txt ./requirements-transformers.txt
+COPY requirements-llm.txt ./requirements-llm.txt
 RUN python -m pip install --upgrade pip \
     && pip install -r requirements.txt \
     && if [ "$INSTALL_LLM" = "true" ]; then pip install -r requirements-llm.txt; \
