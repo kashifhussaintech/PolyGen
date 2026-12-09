@@ -115,18 +115,42 @@ export async function loadCurrentUser(apiBase: string): Promise<PolyGenUser | nu
 }
 
 export async function signOut(apiBase: string) {
-  const session = readSession()
-  if (session?.refresh_token) {
-    try {
-      await authenticatedFetch(endpoint(apiBase, '/auth/logout'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: session.refresh_token }),
-      }, apiBase)
-    } finally {
-      clearSession()
+  let session = readSession()
+  if (!session?.refresh_token) {
+    clearSession()
+    return
+  }
+
+  const logoutUrl = endpoint(apiBase, '/auth/logout')
+  const refreshUrl = endpoint(apiBase, '/auth/refresh')
+
+  try {
+    let response = await fetch(logoutUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + session.access_token,
+      },
+      body: JSON.stringify({ refresh_token: session.refresh_token }),
+    })
+
+    // A 401 may mean the access token expired. Rotate the refresh token first,
+    // then revoke the new token; the old one has already been invalidated.
+    if (response.status === 401) {
+      const refreshedAccessToken = await refreshSession(apiBase)
+      session = readSession()
+      if (refreshedAccessToken && session?.refresh_token) {
+        response = await fetch(logoutUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + refreshedAccessToken,
+          },
+          body: JSON.stringify({ refresh_token: session.refresh_token }),
+        })
+      }
     }
-  } else {
+  } finally {
     clearSession()
   }
 }
