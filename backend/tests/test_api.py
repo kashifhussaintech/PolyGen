@@ -45,13 +45,11 @@ def test_asset_list_shape():
     assert response.status_code == 200
     assert isinstance(response.json()["items"], list)
 
-
 def test_asset_path_rejects_traversal():
     from app.services.storage import get_asset_path
     import pytest
     with pytest.raises(ValueError):
         get_asset_path("../secrets.txt")
-
 
 def test_foundry_run_api_queues_and_lists(monkeypatch):
     import app.api.routes as routes
@@ -77,7 +75,6 @@ def test_foundry_run_api_queues_and_lists(monkeypatch):
     assert listed.status_code == 200
     assert listed.json()["items"][0]["id"] == "run-123"
 
-
 def test_foundry_run_api_cancel_maps_missing_and_running(monkeypatch):
     import app.api.routes as routes
 
@@ -92,7 +89,6 @@ def test_foundry_run_api_cancel_maps_missing_and_running(monkeypatch):
     conflict = client.post("/api/foundry/runs/run-123/cancel")
     assert conflict.status_code == 409
 
-
 def test_cors_preflight_allows_foundry_model_patch():
     response = client.options(
         "/api/foundry/models/model-123",
@@ -105,3 +101,31 @@ def test_cors_preflight_allows_foundry_model_patch():
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert "PATCH" in response.headers["access-control-allow-methods"]
+
+def test_foundry_tracking_api_fails_closed_without_worker_token(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "")
+    response = client.post(
+        "/api/foundry/runs/run-1/events",
+        json={"worker_id": "worker-a", "message": "started"},
+    )
+    assert response.status_code == 503
+
+def test_foundry_tracking_api_rejects_invalid_worker_token(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-secret")
+    response = client.post(
+        "/api/foundry/runs/run-1/events",
+        headers={"X-PolyGen-Worker-Token": "wrong-secret"},
+        json={"worker_id": "worker-a", "message": "started"},
+    )
+    assert response.status_code == 401
+
+def test_foundry_tracking_api_requires_worker_token(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-secret")
+    response = client.post(
+        "/api/foundry/runs/run-1/events",
+        json={"worker_id": "worker-a", "message": "started"},
+    )
+    assert response.status_code == 401
