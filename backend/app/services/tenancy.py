@@ -1,12 +1,17 @@
 """Project membership and role-based access control."""
 from app.core.sqlite import connect_database
 from app.core.config import DATABASE_PATH
+from app.services import foundry as foundry_service
+from datetime import datetime, timezone
 
 ROLE_LEVEL = {"viewer": 10, "editor": 20, "admin": 30, "owner": 40}
 VALID_ROLES = set(ROLE_LEVEL)
 
 
 def _connect():
+    # Ensure the project table exists before any membership query.
+    with foundry_service._connect():
+        pass
     con = connect_database(DATABASE_PATH)
     con.execute("""
         CREATE TABLE IF NOT EXISTS foundry_project_members (
@@ -32,7 +37,7 @@ def grant_project_role(project_id, user_id, role="viewer"):
             raise LookupError("Foundry project not found")
         if user is None:
             raise LookupError("Active user account not found")
-        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         con.execute("""
             INSERT INTO foundry_project_members(project_id,user_id,role,created_at,updated_at)
             VALUES(?,?,?,?,?)
