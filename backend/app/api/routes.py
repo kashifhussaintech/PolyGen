@@ -805,3 +805,48 @@ def get_foundry_run_artifacts(run_id: str, user=Depends(get_current_user)):
         return {"items": foundry_artifacts_service.list_run_artifacts(run_id)}
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Model registry promotion: only successful runs with verified artifacts can
+# become immutable, traceable model versions.
+class FoundryPromoteRunRequest(BaseModel):
+    notes: str = Field(default="", max_length=2000)
+
+
+@router.post("/foundry/runs/{run_id}/promote", status_code=201)
+def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Depends(get_current_user)):
+    require_run_access(run_id, user, "editor")
+    run = foundry_runs_service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Foundry experiment run not found")
+    if run["status"] != "succeeded":
+        raise HTTPException(status_code=409, detail="Only successful experiment runs can be promoted")
+    if not run.get("artifact_uri"):
+        raise HTTPException(status_code=409, detail="Experiment has no verified model artifact")
+
+    artifacts = foundry_artifacts_service.list_run_artifacts(run_id)
+    artifact = next(
+        (item for item in artifacts if item.get("status") == "verified" and item.get("uri") == run["artifact_uri"]),
+        None,
+    )
+    if artifact is None:
+        raise HTTPException(status_code=409, detail="The experiment's model artifact is not verified")
+
+    model = foundry_service.get_model(run["model_id"])
+    if model is None or model.get("project_id") != run["project_id"]:
+        raise HTTPException(status_code=409, detail="Experiment model is no longer available in its project")
+
+    try:
+        version = foundry_service.create_model_version(
+            run["model_id"],
+            payload.notes,
+            artifact_id=artifact["id"],
+            artifact_uri=artifact["uri"],
+            source_run_id=run_id,
+            metrics=run.get("metrics") or {},
+        )
+        foundry_service.update_model(run["model_id"], lifecycle_status="ready")
+        return version
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
