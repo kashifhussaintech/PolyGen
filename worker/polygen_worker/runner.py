@@ -1,0 +1,179 @@
+"""Long-running PolyGen tabular worker with lease renewal and safe shutdown."""
+from __future__ import annotations
+
+import logging
+import os
+import socket
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+from .client import PolyGenAPIError, PolyGenClient
+from .trainer import train_tabular
+
+LOGGER = logging.getLogger("polygen.worker")
+
+
+class LeaseKeeper:
+    def __init__(self, client: PolyGenClient, run_id: str, lease_token: str, lease_seconds: int):
+        self.client = client
+        self.run_id = run_id
+        self.lease_token = lease_token
+        self.lease_seconds = lease_seconds
+        self.interval = max(5, lease_seconds // 3)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name=f"polygen-lease-{run_id[:8]}", daemon=True)
+        self.cancel_requested = threading.Event()
+        self.lost = threading.Event()
+        self.last_error: str | None = None
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _loop(self):
+        failures = 0
+        while not self._stop.wait(self.interval):
+            try:
+                self.client.heartbeat(self.run_id, self.lease_token, self.lease_seconds)
+                if self.client.cancellation_requested(self.run_id, self.lease_token):
+                    self.cancel_requested.set()
+                failures = 0
+            except PolyGenAPIError as exc:
+                failures += 1
+                self.last_error = str(exc)
+                if exc.status_code in {401, 403, 404, 409} or failures >= 3:
+                    self.lost.set()
+                    return
+                LOGGER.warning("Temporary worker heartbeat failure (%s/3): %s", failures, exc)
+            except Exception as exc:
+                failures += 1
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                if failures >= 3:
+                    self.lost.set()
+                    return
+                LOGGER.warning("Temporary worker heartbeat network failure (%s/3): %s", failures, exc)
+
+
+def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
+    run_id = run["id"]
+    lease_token = run.get("lease_token")
+    if not isinstance(lease_token, str) or len(lease_token) < 32:
+        raise RuntimeError("Claim response did not include a valid worker lease token")
+
+    keeper = LeaseKeeper(client, run_id, lease_token, lease_seconds)
+    keeper.start()
+    try:
+        client.record_event(run_id, lease_token, "info", "Worker claimed experiment run", {
+            "worker_id": client.worker_id,
+            "adapter": "polygen.sklearn.tabular.v1",
+        })
+        context = client.get_run_context(run_id, lease_token)
+        with tempfile.TemporaryDirectory(prefix="polygen-worker-") as temp_dir:
+            root = Path(temp_dir)
+            filename = Path(context["dataset"]["original_filename"]).name
+            dataset_path = root / filename
+            downloaded = client.download_dataset(run_id, lease_token, dataset_path)
+            if downloaded["sha256"] != context["dataset"]["sha256"]:
+                raise RuntimeError("Dataset content hash did not match registered metadata")
+
+            if keeper.lost.is_set():
+                raise RuntimeError("Worker lease was lost before training began")
+            if keeper.cancel_requested.is_set():
+                client.acknowledge_cancel(run_id, lease_token)
+                LOGGER.info("Run %s cancelled before training", run_id)
+                return
+
+            client.record_event(run_id, lease_token, "info", "Dataset downloaded and SHA-256 verified", {
+                "dataset_id": context["dataset"]["id"],
+                "size_bytes": downloaded["size_bytes"],
+            })
+            artifact_path = root / "model.joblib"
+            metrics, artifact_path = train_tabular(context, dataset_path, artifact_path)
+            if keeper.lost.is_set():
+                raise RuntimeError("Worker lease was lost during model training")
+            if keeper.cancel_requested.is_set() or client.cancellation_requested(run_id, lease_token):
+                client.acknowledge_cancel(run_id, lease_token)
+                LOGGER.info("Run %s cancelled after training", run_id)
+                return
+
+            client.record_metrics(run_id, lease_token, 1, metrics)
+            client.record_event(run_id, lease_token, "info", "Training and validation completed", metrics)
+            upload, digest, size = client.create_artifact_upload(run_id, lease_token, artifact_path)
+            client.record_event(run_id, lease_token, "info", "Uploading trained model artifact", {
+                "artifact_id": upload["artifact"]["id"],
+                "sha256": digest,
+                "size_bytes": size,
+            })
+            client.upload_artifact_bytes(upload, artifact_path)
+            verification = client.verify_artifact(run_id, lease_token, upload["artifact"]["id"])
+            if not verification.get("verified"):
+                raise RuntimeError("Artifact verification did not complete successfully")
+            if keeper.lost.is_set():
+                raise RuntimeError("Worker lease was lost before experiment completion")
+            if keeper.cancel_requested.is_set() or client.cancellation_requested(run_id, lease_token):
+                client.acknowledge_cancel(run_id, lease_token)
+                LOGGER.info("Run %s cancelled after artifact upload; verified artifact remains unpromoted", run_id)
+                return
+
+            completed = client.complete_run(run_id, lease_token, metrics, upload["artifact"]["id"])
+            LOGGER.info(
+                "Run %s completed with status=%s artifact=%s",
+                run_id, completed.get("status"), upload["artifact"]["id"],
+            )
+    except Exception as exc:
+        if not keeper.lost.is_set():
+            try:
+                client.record_event(run_id, lease_token, "error", "Worker execution failed", {
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                })
+            except Exception:
+                LOGGER.exception("Could not append failure event for run %s", run_id)
+            try:
+                client.fail_run(run_id, lease_token, f"{type(exc).__name__}: {exc}")
+            except Exception:
+                LOGGER.exception("Could not mark run %s failed; the lease may have expired", run_id)
+        raise
+    finally:
+        keeper.stop()
+
+
+def run_worker(
+    api_base: str,
+    worker_token: str,
+    worker_id: str | None = None,
+    lease_seconds: int = 120,
+    poll_seconds: float = 5,
+    once: bool = False,
+):
+    worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
+    with PolyGenClient(api_base, worker_token, worker_id) as client:
+        LOGGER.info("PolyGen worker %s started (capabilities: scikit-learn classification/regression)", worker_id)
+        while True:
+            try:
+                client.recover_expired_runs()
+                run = client.claim_next_run(lease_seconds=lease_seconds)
+                if run is None:
+                    if once:
+                        return
+                    time.sleep(max(1, poll_seconds))
+                    continue
+                try:
+                    process_run(client, run, lease_seconds=lease_seconds)
+                except Exception:
+                    LOGGER.exception("Run %s failed", run.get("id"))
+                if once:
+                    return
+            except KeyboardInterrupt:
+                LOGGER.info("Worker shutdown requested")
+                return
+            except PolyGenAPIError:
+                LOGGER.exception("Could not poll PolyGen API")
+                if once:
+                    raise
+                time.sleep(max(5, poll_seconds))
