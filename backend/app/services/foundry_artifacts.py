@@ -152,10 +152,8 @@ def verify_upload(project_id, run_id, artifact_id, worker_id):
         ).fetchone()
     if row is None:
         raise LookupError("Artifact upload record not found")
-    if row["status"] == "verified":
-        return _safe_record(row)
-    if row["status"] != "pending":
-        raise ValueError("Artifact upload is not pending verification")
+    if row["status"] not in {"pending", "verified"}:
+        raise ValueError("Artifact upload is not eligible for verification")
 
     client = _r2_client()
     try:
@@ -168,7 +166,7 @@ def verify_upload(project_id, run_id, artifact_id, worker_id):
     if actual_size != row["expected_size_bytes"] or metadata_hash != row["expected_sha256"]:
         with _connection() as con:
             con.execute(
-                "UPDATE foundry_artifacts SET status='rejected' WHERE id=? AND status='pending'",
+                "UPDATE foundry_artifacts SET status='rejected' WHERE id=? AND status IN ('pending','verified')",
                 (artifact_id,),
             )
         raise ValueError("Uploaded artifact size or signed SHA-256 metadata did not match the upload request")
