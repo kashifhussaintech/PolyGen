@@ -45,6 +45,17 @@ def test_project_owner_cannot_remove_the_final_owner(tenant_context):
     assert tenancy.get_project_role(project["id"], owner["id"]) == "owner"
 
 
+def test_project_owner_cannot_demote_the_final_owner(tenant_context):
+    owner, member, _, project, _ = tenant_context
+    with pytest.raises(ValueError, match="final project owner"):
+        tenancy.grant_project_role(project["id"], owner["id"], "admin")
+    assert tenancy.get_project_role(project["id"], owner["id"]) == "owner"
+
+    tenancy.grant_project_role(project["id"], member["id"], "owner")
+    assert tenancy.get_project_role(project["id"], member["id"]) == "owner"
+    assert tenancy.grant_project_role(project["id"], owner["id"], "admin")["role"] == "admin"
+
+
 def test_refresh_tokens_are_rotated_and_single_use(monkeypatch, tmp_path):
     monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "refresh.db")
     monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
