@@ -12,6 +12,7 @@ import secrets
 import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 
 from app.core.config import AUTH_JWT_SECRET, DATABASE_PATH
 from app.core.sqlite import connect_database
@@ -51,6 +52,15 @@ def _connect():
     """)
     con.execute("CREATE INDEX IF NOT EXISTS idx_auth_refresh_user ON auth_refresh_sessions(user_id)")
     return con
+
+
+@contextmanager
+def _connection():
+    con = _connect()
+    try:
+        yield con
+    finally:
+        con.close()
 
 
 def _now():
@@ -137,13 +147,13 @@ def _safe_user(row):
 
 
 def get_user(user_id):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("SELECT * FROM auth_users WHERE id=?", (user_id,)).fetchone()
     return _safe_user(row)
 
 
 def get_user_by_email(email):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("SELECT * FROM auth_users WHERE email=?", (email.strip().lower(),)).fetchone()
     return dict(row) if row else None
 
@@ -249,7 +259,7 @@ def revoke_refresh_token(refresh_token):
     if not isinstance(refresh_token, str) or not refresh_token:
         return False
     token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
-    with _connect() as con:
+    with _connection() as con:
         changed = con.execute(
             "UPDATE auth_refresh_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
             (_now(), token_hash),
