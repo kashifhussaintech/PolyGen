@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.tenancy_routes import router as tenancy_router
+from app.api.automation_routes import router as automation_router
 from app.core.config import CORS_ORIGINS
 
 app = FastAPI(title="PolyGen API", version="0.1.0", description="Generative text-to-3D asset pipeline")
@@ -16,6 +17,7 @@ app.add_middleware(
 app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(tenancy_router, prefix="/api")
+app.include_router(automation_router, prefix="/api")
 
 @app.get("/")
 def root():
