@@ -42,11 +42,19 @@ docker compose build --pull
 docker compose up -d
 ~~~
 
-## 3. Enable optional Transformers training
+## 3. Enable optional Transformers and QLoRA training
 
-The default worker image includes scikit-learn classification and regression. To install the optional Hugging Face Transformers adapter, set `POLYGEN_WORKER_INSTALL_TRANSFORMERS=true` and rebuild the worker image.
+The default root Compose worker image includes scikit-learn classification and regression only. To enable the optional Hugging Face Transformers text-classification adapter in that image, set `POLYGEN_WORKER_INSTALL_TRANSFORMERS=true` and rebuild.
 
-The optional adapter uses CUDA only when the installed PyTorch build detects a compatible NVIDIA GPU. A GPU deployment additionally requires a supported NVIDIA driver and NVIDIA Container Toolkit; the default Compose file intentionally does not request GPU access, so a CPU worker remains portable. Install a PyTorch build matching the remote host's CUDA runtime before enabling GPU training. Do not install these dependencies on the Intel UHD 620 development laptop.
+For CUDA QLoRA causal text-generation fine-tuning, use the separate GPU worker deployment under `worker/compose.yaml`:
+
+~~~powershell
+cd worker
+docker compose --profile qlora -f compose.yaml up -d --build qlora-worker
+docker compose --profile qlora -f compose.yaml logs -f qlora-worker
+~~~
+
+That profile installs `worker/requirements-llm.txt`, requests all GPUs, and only advertises the text-generation capability when the runtime detects CUDA and all optional dependencies. It requires an NVIDIA driver, NVIDIA Container Toolkit, a compatible PyTorch CUDA build, and sufficient GPU memory for the selected base model and sequence length. The default root Compose stack intentionally does not request GPUs and remains a portable CPU deployment. Do not install or run this profile on the Intel UHD 620 development laptop.
 
 ## 4. Verify the deployment
 
