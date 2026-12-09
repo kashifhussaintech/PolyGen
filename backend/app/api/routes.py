@@ -835,12 +835,26 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
         raise HTTPException(status_code=409, detail="Experiment has no verified model artifact")
 
     artifacts = foundry_artifacts_service.list_run_artifacts(run_id)
-    artifact = next(
+    artifact_reference = next(
         (item for item in artifacts if item.get("status") == "verified" and item.get("uri") == run["artifact_uri"]),
         None,
     )
-    if artifact is None:
+    if artifact_reference is None:
         raise HTTPException(status_code=409, detail="The experiment's model artifact is not verified")
+    try:
+        # Re-hash the R2 object at promotion time. A still-valid presigned PUT
+        # URL must not be able to replace an artifact after worker completion.
+        artifact = foundry_artifacts_service.verify_upload(
+            run["project_id"], run_id, artifact_reference["id"], artifact_reference["worker_id"]
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail="The verified model artifact is no longer present in R2") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail="The model artifact failed its promotion-time integrity check") from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if artifact.get("status") != "verified" or artifact.get("uri") != run["artifact_uri"]:
+        raise HTTPException(status_code=409, detail="The experiment's model artifact failed promotion-time verification")
 
     model = foundry_service.get_model(run["model_id"])
     if model is None or model.get("project_id") != run["project_id"]:
