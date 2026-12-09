@@ -4,7 +4,7 @@ The worker is an independently deployable Python process. It does not run inside
 the FastAPI request process and does not install training libraries into the web
 frontend or backend environment.
 
-## Current adapter
+## Current adapters
 
 The built-in adapter performs real scikit-learn tabular classification and
 regression. It supports CSV, JSON arrays of row objects, and JSONL. It uses a
@@ -13,16 +13,23 @@ encoding, a random forest model, and weighted classification or regression
 metrics. The worker saves a model.joblib bundle with its preprocessing
 pipeline and metadata.
 
-An optional Hugging Face Transformers adapter performs real text-classification
-fine-tuning. It supports configurable text/target columns, a train/validation
-split, weighted F1 and accuracy, and uses CUDA automatically when the installed
-PyTorch build detects a compatible GPU. Install worker/requirements-transformers.txt
-to enable it. The worker advertises this capability only when both torch and
-transformers are installed.
+An optional Hugging Face Transformers adapter performs text-classification
+fine-tuning with a train/validation split, weighted F1 and accuracy. It can use
+CUDA when available. Install worker/requirements-transformers.txt to enable it.
+The worker advertises the capability only when torch and transformers are
+installed.
 
-Vision, diffusion, Shap-E, audio and general LLM fine-tuning still need additional
-framework-specific adapters and worker images; the worker will not claim those
-model families.
+A second optional adapter performs causal language-model supervised fine-tuning
+with 4-bit NF4 QLoRA and PEFT. It accepts either a text column or prompt/response
+columns, masks prompt tokens from the loss for instruction pairs, uses gradient
+accumulation and gradient checkpointing, and saves an adapter bundle with
+training/evaluation loss and perplexity. It requires a CUDA-enabled worker plus
+torch, transformers, peft, bitsandbytes and accelerate. Install
+worker/requirements-llm.txt. The worker advertises transformers/text-generation
+only after verifying these dependencies and torch.cuda.is_available().
+
+Vision, diffusion, Shap-E and audio training still require additional adapters
+and worker images; this worker does not claim those model families.
 
 ## Backend configuration
 
@@ -40,9 +47,9 @@ that the /api/providers response reports the configured storage.
 
 ## Container deployment
 
-The remote worker has a non-root, read-only container image. Configure these
-environment variables in the deployment environment (do not commit a .env
-file containing secrets):
+The remote worker runs as a non-root user in a read-only container. Configure
+these environment variables in the deployment environment (do not commit a
+.env file containing secrets):
 
 - POLYGEN_API_BASE_URL=https://YOUR_API_HOST/api
 - POLYGEN_WORKER_TOKEN=<the same server-side POLYGEN_FOUNDRY_WORKER_TOKEN>
@@ -57,19 +64,32 @@ docker compose -f compose.yaml logs -f tabular-worker
 ~~~
 
 On a separate NVIDIA GPU host with compatible NVIDIA drivers and the NVIDIA
-Container Toolkit installed, enable the optional Transformers profile:
+Container Toolkit installed, use the optional Transformers classification
+profile:
 
 ~~~bash
 cd worker
 docker compose --profile gpu -f compose.yaml up -d --build transformers-worker
-docker compose -f compose.yaml logs -f transformers-worker
+docker compose --profile gpu -f compose.yaml logs -f transformers-worker
 ~~~
 
-The optional profile installs PyTorch and Transformers and requests all GPUs.
-It has a 24 GB container memory limit and uses /tmp for model caches. Change
-resource limits for the actual GPU host. Do not start this profile on the
-user's Intel UHD laptop; use a separate GPU worker host. Stop with docker
-compose down from the same directory.
+For CUDA QLoRA text-generation fine-tuning, use the separate profile:
+
+~~~bash
+cd worker
+docker compose --profile qlora -f compose.yaml up -d --build qlora-worker
+docker compose --profile qlora -f compose.yaml logs -f qlora-worker
+~~~
+
+The QLoRA profile installs worker/requirements-llm.txt and requests all GPUs.
+It has a 24 GB container memory limit and an 8 GB temporary cache. Actual
+memory needs depend on the model, sequence length, batch size and GPU
+architecture. Confirm the installed PyTorch build matches the host CUDA runtime
+and that bitsandbytes supports the selected GPU. The worker will not advertise
+text-generation without a detected CUDA device.
+
+Do not start GPU profiles on the Intel UHD laptop. Use a separate remote GPU
+host. Stop with docker compose down from the same directory.
 
 ## Worker installation
 
@@ -87,9 +107,10 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
-# Optional: enable Hugging Face Transformers text classification.
-# Use a remote machine with a compatible CUDA PyTorch build for GPU training.
+# Optional: enable Transformers text classification.
 # pip install -r requirements-transformers.txt
+# Optional: enable QLoRA text generation (CUDA/NVIDIA GPU required).
+# pip install -r requirements-llm.txt
 $env:POLYGEN_API_BASE_URL = "https://YOUR_API_HOST/api"
 $env:POLYGEN_WORKER_TOKEN = "YOUR_WORKER_SECRET"
 $env:POLYGEN_WORKER_ID = "tabular-worker-01"
