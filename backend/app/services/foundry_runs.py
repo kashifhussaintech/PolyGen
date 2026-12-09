@@ -284,13 +284,22 @@ def recover_expired_runs(max_attempts=MAX_RUN_ATTEMPTS):
     try:
         con.execute("BEGIN IMMEDIATE")
         rows = con.execute(
-            """SELECT id, attempt FROM foundry_experiment_runs
+            """SELECT id, attempt, cancel_requested FROM foundry_experiment_runs
                WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
                ORDER BY lease_expires_at, id""",
             (now,),
         ).fetchall()
         for row in rows:
-            if row["attempt"] >= max_attempts:
+            if row["cancel_requested"]:
+                con.execute(
+                    """UPDATE foundry_experiment_runs
+                       SET status='cancelled', error='Worker lease expired after cancellation request',
+                           finished_at=?, updated_at=?, worker_id=NULL, lease_token=NULL,
+                           lease_expires_at=NULL, heartbeat_at=NULL
+                       WHERE id=? AND status='running'""",
+                    (now, now, row["id"]),
+                )
+            elif row["attempt"] >= max_attempts:
                 con.execute(
                     """UPDATE foundry_experiment_runs
                        SET status='failed', error='Worker lease expired after maximum attempts',
