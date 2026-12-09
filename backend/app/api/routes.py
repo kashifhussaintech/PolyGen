@@ -923,11 +923,21 @@ def deploy_foundry_model(model_id: str, version_id: str, payload: FoundryDeploym
         raise HTTPException(status_code=404, detail="Model version not found")
     if not version.get("artifact_id") or not version.get("artifact_uri"):
         raise HTTPException(status_code=409, detail="Only artifact-backed model versions can be deployed")
+    model = foundry_service.get_model(model_id)
+    if (model.get("framework"), model.get("task_type")) not in {
+        ("scikit-learn", "classification"),
+        ("scikit-learn", "regression"),
+        ("transformers", "text-classification"),
+        ("transformers", "text-generation"),
+    }:
+        raise HTTPException(status_code=409, detail="No inference adapter is currently available for this model family")
     try:
         artifact = foundry_artifacts_service.verify_registered_artifact(project_id, version["artifact_id"])
         if artifact.get("status") != "verified" or artifact.get("uri") != version["artifact_uri"]:
             raise HTTPException(status_code=409, detail="Model version artifact failed integrity verification")
-        deployment = foundry_deployments_service.create_deployment(project_id, foundry_service.get_model(model_id), version, artifact)
+        deployment = foundry_deployments_service.create_deployment(
+            project_id, model, version, artifact, notes=payload.notes
+        )
         return deployment
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
