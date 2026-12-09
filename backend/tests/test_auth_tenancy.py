@@ -1,0 +1,71 @@
+import pytest
+
+from app.services import auth, foundry, tenancy
+
+
+@pytest.fixture
+def tenant_context(tmp_path, monkeypatch):
+    database = tmp_path / "tenant.db"
+    monkeypatch.setattr(auth, "DATABASE_PATH", database)
+    monkeypatch.setattr(tenancy, "DATABASE_PATH", database)
+    monkeypatch.setattr(foundry, "DATABASE_PATH", database)
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+
+    owner = auth.register_user("owner@example.test", "Owner-password-123!", "Project Owner")["user"]
+    member = auth.register_user("member@example.test", "Member-password-123!", "Project Member")["user"]
+    outsider = auth.register_user("outsider@example.test", "Outsider-password-123!", "Project Outsider")["user"]
+    project = foundry.create_project("Private project", "Tenant isolation test")
+    other_project = foundry.create_project("Other project", "Separate tenant")
+    tenancy.grant_project_role(project["id"], owner["id"], "owner")
+    tenancy.grant_project_role(project["id"], member["id"], "viewer")
+    tenancy.grant_project_role(other_project["id"], outsider["id"], "owner")
+    return owner, member, outsider, project, other_project
+
+
+def test_project_membership_isolation_and_role_levels(tenant_context):
+    owner, member, outsider, project, other_project = tenant_context
+    assert [item["id"] for item in tenancy.list_user_projects(owner["id"])] == [project["id"]]
+    assert [item["id"] for item in tenancy.list_user_projects(member["id"])] == [project["id"]]
+    assert [item["id"] for item in tenancy.list_user_projects(outsider["id"])] == [other_project["id"]]
+
+    assert tenancy.require_project_role(project["id"], member["id"], "viewer") == "viewer"
+    with pytest.raises(PermissionError):
+        tenancy.require_project_role(project["id"], member["id"], "editor")
+    with pytest.raises(PermissionError):
+        tenancy.require_project_role(project["id"], outsider["id"], "viewer")
+
+    tenancy.grant_project_role(project["id"], member["id"], "editor")
+    assert tenancy.require_project_role(project["id"], member["id"], "editor") == "editor"
+
+
+def test_project_owner_cannot_remove_the_final_owner(tenant_context):
+    owner, _, _, project, _ = tenant_context
+    with pytest.raises(ValueError, match="final project owner"):
+        tenancy.remove_project_member(project["id"], owner["id"])
+    assert tenancy.get_project_role(project["id"], owner["id"]) == "owner"
+
+
+def test_refresh_tokens_are_rotated_and_single_use(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "refresh.db")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+    tokens = auth.register_user("refresh@example.test", "Refresh-password-123!", "Refresh Tester")
+    user_id = auth.decode_access_token(tokens["access_token"])
+
+    rotated = auth.refresh_tokens(tokens["refresh_token"])
+    assert auth.decode_access_token(rotated["access_token"]) == user_id
+    with pytest.raises(PermissionError, match="invalid or expired"):
+        auth.refresh_tokens(tokens["refresh_token"])
+
+    assert auth.revoke_refresh_token(rotated["refresh_token"]) is True
+    with pytest.raises(PermissionError):
+        auth.refresh_tokens(rotated["refresh_token"])
+
+
+def test_login_uses_normalized_email_and_verifies_password(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "login.db")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+    auth.register_user("CaseSensitive@example.test", "Valid-password-123!", "Login Tester")
+    tokens = auth.login_user("CASESENSITIVE@example.test", "Valid-password-123!")
+    assert tokens["user"]["email"] == "casesensitive@example.test"
+    with pytest.raises(PermissionError, match="Invalid email or password"):
+        auth.login_user("casesensitive@example.test", "incorrect-password")
