@@ -406,9 +406,12 @@ def _assert_worker_run(con, run_id, worker_id, lease_token=None):
         raise PermissionError("Experiment run is owned by a different worker")
     # Check the lease before lifecycle status so a revoked/stale token cannot be
     # mistaken for a mere state conflict after a worker lease expires.
-    if lease_token is not None and (
-        not row["lease_token"] or not hmac.compare_digest(row["lease_token"], lease_token)
+    if row["lease_token"] and (
+        not isinstance(lease_token, str)
+        or not hmac.compare_digest(row["lease_token"], lease_token)
     ):
+        raise PermissionError("Worker lease token is required or invalid")
+    if lease_token is not None and not row["lease_token"]:
         raise PermissionError("Worker lease token is required or invalid")
     if row["status"] != "running":
         raise ValueError("Only running experiments can be completed or failed")
