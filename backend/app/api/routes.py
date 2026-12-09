@@ -374,11 +374,15 @@ def _require_foundry_worker_token(token):
         raise HTTPException(status_code=401, detail="Invalid Foundry worker token")
 
 
+class FoundryWorkerCapability(BaseModel):
+    framework: str = Field(min_length=1, max_length=80)
+    task_type: str = Field(min_length=1, max_length=80)
+
+
 class FoundryWorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
     lease_seconds: int = Field(default=120, ge=30, le=600)
-    frameworks: list[str] = Field(min_length=1, max_length=20)
-    task_types: list[str] = Field(min_length=1, max_length=20)
+    capabilities: list[FoundryWorkerCapability] = Field(min_length=1, max_length=20)
 
 
 class FoundryWorkerHeartbeatRequest(BaseModel):
@@ -511,7 +515,7 @@ def claim_foundry_run(
 ):
     _require_foundry_worker_token(worker_token)
     try:
-        return foundry_runs_service.claim_next_run(payload.worker_id, payload.lease_seconds, payload.frameworks, payload.task_types)
+        return foundry_runs_service.claim_next_run(payload.worker_id, payload.lease_seconds, capabilities=[item.model_dump() for item in payload.capabilities])
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
