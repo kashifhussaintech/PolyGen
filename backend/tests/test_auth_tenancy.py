@@ -103,3 +103,29 @@ def test_missing_dataset_and_run_resources_return_not_found(tmp_path, monkeypatc
         tenancy.require_dataset_role("missing-dataset", tokens["user"]["id"], "viewer")
     with pytest.raises(LookupError, match="experiment run"):
         tenancy.require_run_role("missing-run", tokens["user"]["id"], "viewer")
+
+
+
+def test_refresh_token_revocation_is_bound_to_authenticated_user(tmp_path, monkeypatch):
+    database = tmp_path / "refresh-owner.db"
+    monkeypatch.setattr(auth, "DATABASE_PATH", database)
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+    owner_tokens = auth.register_user(
+        "refresh-owner@example.test", "Owner-password-123!", "Refresh Owner"
+    )
+    other_tokens = auth.register_user(
+        "refresh-other@example.test", "Other-password-123!", "Other User"
+    )
+
+    assert auth.revoke_refresh_token_for_user(
+        owner_tokens["refresh_token"], other_tokens["user"]["id"]
+    ) is False
+    # A wrong-account logout attempt must not invalidate the owner's session.
+    rotated = auth.refresh_tokens(owner_tokens["refresh_token"])
+    assert rotated["user"]["id"] == owner_tokens["user"]["id"]
+
+    assert auth.revoke_refresh_token_for_user(
+        rotated["refresh_token"], owner_tokens["user"]["id"]
+    ) is True
+    with pytest.raises(PermissionError, match="invalid or expired"):
+        auth.refresh_tokens(rotated["refresh_token"])
