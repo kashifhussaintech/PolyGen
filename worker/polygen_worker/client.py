@@ -77,19 +77,16 @@ class PolyGenClient:
         )
         return self._json(response)
 
-    def claim_next_run(
-        self,
-        lease_seconds: int = 120,
-        frameworks=None,
-        task_types=None,
-    ):
+    def claim_next_run(self, lease_seconds: int = 120, capabilities=None):
         response = self.api.post(
             "foundry/workers/runs/claim",
             json={
                 "worker_id": self.worker_id,
                 "lease_seconds": lease_seconds,
-                "frameworks": frameworks or ["scikit-learn"],
-                "task_types": task_types or ["classification", "regression"],
+                "capabilities": capabilities or [
+                    {"framework": "scikit-learn", "task_type": "classification"},
+                    {"framework": "scikit-learn", "task_type": "regression"},
+                ],
             },
         )
         return self._json(response)
