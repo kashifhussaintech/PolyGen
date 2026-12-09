@@ -239,6 +239,99 @@ class PolyGenClient:
         )
         return self._json(response)
 
+    def recover_expired_inference_requests(self):
+        response = self.api.post("foundry/workers/inference/requests/recover-expired")
+        return self._json(response)
+
+    def claim_next_inference(self, capabilities, lease_seconds: int = 300):
+        response = self.api.post(
+            "foundry/workers/inference/requests/claim",
+            json={
+                "worker_id": self.worker_id,
+                "lease_seconds": lease_seconds,
+                "capabilities": capabilities,
+            },
+        )
+        return self._json(response)
+
+    def get_inference_context(self, request_id: str, lease_token: str):
+        response = self.api.get(
+            f"foundry/workers/inference/requests/{request_id}/context",
+            params={"worker_id": self.worker_id},
+            headers=self._lease_headers(lease_token),
+        )
+        return self._json(response)
+
+    def download_model_artifact(self, artifact: dict, destination: str | Path):
+        url = artifact.get("url")
+        expected_hash = artifact.get("sha256")
+        expected_size = artifact.get("size_bytes")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise ValueError("Model artifact download URL must use HTTPS")
+        if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+            raise ValueError("Model artifact SHA-256 metadata is invalid")
+        if isinstance(expected_size, bool) or not isinstance(expected_size, int) or expected_size < 1:
+            raise ValueError("Model artifact size metadata is invalid")
+        target = Path(destination)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with httpx.Client(timeout=httpx.Timeout(600, connect=30), follow_redirects=True) as downloader:
+                with downloader.stream("GET", url) as response:
+                    if not response.is_success:
+                        raise PolyGenAPIError(response.status_code, "Could not download model artifact")
+                    with target.open("wb") as output:
+                        for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                            if not chunk:
+                                continue
+                            size += len(chunk)
+                            if size > expected_size:
+                                raise ValueError("Downloaded model artifact exceeded its registered size")
+                            digest.update(chunk)
+                            output.write(chunk)
+            actual_hash = digest.hexdigest()
+            if size != expected_size or actual_hash != expected_hash:
+                raise ValueError("Downloaded model artifact failed registered SHA-256 or size verification")
+            return {"path": target, "sha256": actual_hash, "size_bytes": size}
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
+
+    def heartbeat_inference(self, request_id: str, lease_token: str, lease_seconds: int = 300):
+        response = self.api.post(
+            f"foundry/workers/inference/requests/{request_id}/heartbeat",
+            json={
+                "worker_id": self.worker_id,
+                "lease_token": lease_token,
+                "lease_seconds": lease_seconds,
+            },
+        )
+        return self._json(response)
+
+    def complete_inference(self, request_id: str, lease_token: str, result: dict):
+        response = self.api.post(
+            f"foundry/workers/inference/requests/{request_id}/complete",
+            json={
+                "worker_id": self.worker_id,
+                "lease_token": lease_token,
+                "result": result,
+            },
+            timeout=300,
+        )
+        return self._json(response)
+
+    def fail_inference(self, request_id: str, lease_token: str, error: str):
+        response = self.api.post(
+            f"foundry/workers/inference/requests/{request_id}/fail",
+            json={
+                "worker_id": self.worker_id,
+                "lease_token": lease_token,
+                "error": error[:2000],
+            },
+        )
+        return self._json(response)
+
     def __enter__(self):
         return self
 
