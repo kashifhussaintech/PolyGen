@@ -1,0 +1,238 @@
+"""Durable experiment-run queue and lifecycle for PolyGen AI Model Foundry.
+
+This module is the control plane only. It persists run requests and exposes
+atomic worker-claim/result operations; it deliberately does not pretend to
+execute training. A registered compute adapter/worker must call these methods.
+"""
+import json
+import math
+import sqlite3
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.core.config import DATABASE_PATH
+from app.services import foundry as foundry_service
+from app.services import foundry_datasets as dataset_service
+
+MAX_JSON_BYTES = 50_000
+MAX_ERROR_LENGTH = 2_000
+MAX_WORKER_ID_LENGTH = 120
+RUN_STATUSES = {"queued", "running", "succeeded", "failed", "cancelled"}
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _connect():
+    path = Path(DATABASE_PATH)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path, timeout=30, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS foundry_experiment_runs (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            dataset_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            parameters_json TEXT NOT NULL,
+            metrics_json TEXT,
+            artifact_uri TEXT,
+            error TEXT,
+            worker_id TEXT,
+            attempt INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            started_at TEXT,
+            finished_at TEXT
+        )
+    """)
+    con.execute("""
+        CREATE INDEX IF NOT EXISTS idx_foundry_runs_status_created
+        ON foundry_experiment_runs(status, created_at)
+    """)
+    con.execute("""
+        CREATE INDEX IF NOT EXISTS idx_foundry_runs_project_created
+        ON foundry_experiment_runs(project_id, created_at)
+    """)
+    return con
+
+
+def _decode(row):
+    if row is None:
+        return None
+    item = dict(row)
+    item["parameters"] = json.loads(item.pop("parameters_json"))
+    metrics = item.pop("metrics_json")
+    item["metrics"] = json.loads(metrics) if metrics else None
+    return item
+
+
+def _encode_object(value, label):
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object")
+    try:
+        encoded = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{label} must contain valid JSON values") from exc
+    if len(encoded.encode("utf-8")) > MAX_JSON_BYTES:
+        raise ValueError(f"{label} exceeds 50 KB")
+    return encoded
+
+
+def create_run(*, model_id, dataset_id, parameters=None):
+    model = foundry_service.get_model(model_id)
+    if model is None:
+        raise LookupError("Foundry model not found")
+    dataset = dataset_service.get_dataset(dataset_id)
+    if dataset is None:
+        raise LookupError("Foundry dataset not found")
+    if not model.get("project_id") or model["project_id"] != dataset["project_id"]:
+        raise ValueError("Selected dataset and model must belong to the same project")
+    if dataset.get("status") != "ready":
+        raise ValueError("Dataset must pass validation before it can be used for an experiment")
+    if model.get("lifecycle_status") == "archived":
+        raise ValueError("Archived models cannot start experiments")
+
+    encoded_parameters = _encode_object(parameters or {}, "Run parameters")
+    now, run_id = _now(), str(uuid.uuid4())
+    with _connect() as con:
+        con.execute(
+            """INSERT INTO foundry_experiment_runs
+               (id, project_id, model_id, dataset_id, status, parameters_json,
+                created_at, updated_at)
+               VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)""",
+            (run_id, model["project_id"], model_id, dataset_id, encoded_parameters, now, now),
+        )
+    return get_run(run_id)
+
+
+def get_run(run_id):
+    with _connect() as con:
+        row = con.execute(
+            "SELECT * FROM foundry_experiment_runs WHERE id=?", (run_id,)
+        ).fetchone()
+    return _decode(row)
+
+
+def list_runs(*, project_id=None, model_id=None, status=None, limit=100):
+    if status is not None and status not in RUN_STATUSES:
+        raise ValueError("Unsupported experiment run status")
+    if not 1 <= limit <= 200:
+        raise ValueError("Run list limit must be between 1 and 200")
+    clauses, values = [], []
+    for column, value in (("project_id", project_id), ("model_id", model_id), ("status", status)):
+        if value is not None:
+            clauses.append(f"{column}=?")
+            values.append(value)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _connect() as con:
+        rows = con.execute(
+            f"SELECT * FROM foundry_experiment_runs {where} ORDER BY created_at DESC LIMIT ?",
+            (*values, limit),
+        ).fetchall()
+    return [_decode(row) for row in rows]
+
+
+def claim_next_run(worker_id):
+    worker_id = (worker_id or "").strip()
+    if not worker_id or len(worker_id) > MAX_WORKER_ID_LENGTH:
+        raise ValueError("Worker ID is required and must be at most 120 characters")
+    now = _now()
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT id FROM foundry_experiment_runs WHERE status='queued' ORDER BY created_at, id LIMIT 1"
+        ).fetchone()
+        if row is None:
+            con.commit()
+            return None
+        changed = con.execute(
+            """UPDATE foundry_experiment_runs
+               SET status='running', worker_id=?, attempt=attempt+1,
+                   started_at=?, updated_at=?, error=NULL
+               WHERE id=? AND status='queued'""",
+            (worker_id, now, now, row["id"]),
+        ).rowcount
+        con.commit()
+        return get_run(row["id"]) if changed == 1 else None
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+
+
+def _assert_worker_run(con, run_id, worker_id):
+    row = con.execute(
+        "SELECT * FROM foundry_experiment_runs WHERE id=?", (run_id,)
+    ).fetchone()
+    if row is None:
+        raise LookupError("Experiment run not found")
+    if row["status"] != "running":
+        raise ValueError("Only running experiments can be completed or failed")
+    if row["worker_id"] != worker_id:
+        raise PermissionError("Experiment run is owned by a different worker")
+    return row
+
+
+def complete_run(run_id, worker_id, metrics, artifact_uri=None):
+    encoded_metrics = _encode_object(metrics, "Run metrics")
+    for name, value in metrics.items():
+        if not isinstance(name, str) or isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("Run metrics must contain numeric values only")
+        if not math.isfinite(value):
+            raise ValueError("Run metrics must be finite numbers")
+    if artifact_uri is not None and (not isinstance(artifact_uri, str) or len(artifact_uri) > 1000):
+        raise ValueError("Artifact URI must be a string of at most 1000 characters")
+    now = _now()
+    with _connect() as con:
+        _assert_worker_run(con, run_id, worker_id)
+        con.execute(
+            """UPDATE foundry_experiment_runs
+               SET status='succeeded', metrics_json=?, artifact_uri=?, error=NULL,
+                   finished_at=?, updated_at=?
+               WHERE id=? AND status='running' AND worker_id=?""",
+            (encoded_metrics, artifact_uri, now, now, run_id, worker_id),
+        )
+    return get_run(run_id)
+
+
+def fail_run(run_id, worker_id, error):
+    message = str(error).strip()
+    if not message:
+        message = "Worker reported an unspecified error."
+    message = message[:MAX_ERROR_LENGTH]
+    now = _now()
+    with _connect() as con:
+        _assert_worker_run(con, run_id, worker_id)
+        con.execute(
+            """UPDATE foundry_experiment_runs
+               SET status='failed', error=?, finished_at=?, updated_at=?
+               WHERE id=? AND status='running' AND worker_id=?""",
+            (message, now, now, run_id, worker_id),
+        )
+    return get_run(run_id)
+
+
+def cancel_run(run_id):
+    now = _now()
+    with _connect() as con:
+        row = con.execute(
+            "SELECT status FROM foundry_experiment_runs WHERE id=?", (run_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        if row["status"] != "queued":
+            raise ValueError("Only queued experiments can be cancelled; running workers must stop cooperatively")
+        con.execute(
+            """UPDATE foundry_experiment_runs
+               SET status='cancelled', updated_at=?, finished_at=?
+               WHERE id=? AND status='queued'""",
+            (now, now, run_id),
+        )
+    return get_run(run_id)
