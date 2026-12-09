@@ -198,3 +198,39 @@ def test_worker_lease_duration_is_bounded(run_context):
     _, model = run_context
     with pytest.raises(ValueError, match="between"):
         foundry_runs.claim_next_run("worker-a", lease_seconds=10)
+
+
+
+def test_worker_capability_pairs_do_not_form_cross_product(run_context):
+    project, sklearn_model = run_context
+    transformer_model = foundry.create_model(
+        name="Text classifier",
+        task_type="text-classification",
+        framework="transformers",
+        project_id=project["id"],
+        base_model="distilbert-base-uncased",
+        configuration={"text_column": "text", "target_column": "label"},
+    )
+    transformer_run = foundry_runs.create_run(
+        model_id=transformer_model["id"], dataset_id="dataset-1"
+    )
+    sklearn_run = foundry_runs.create_run(
+        model_id=sklearn_model["id"], dataset_id="dataset-1"
+    )
+
+    sklearn_claim = foundry_runs.claim_next_run(
+        "sklearn-worker",
+        capabilities=[
+            {"framework": "scikit-learn", "task_type": "classification"},
+            {"framework": "scikit-learn", "task_type": "regression"},
+        ],
+    )
+    assert sklearn_claim["id"] == sklearn_run["id"]
+
+    transformer_claim = foundry_runs.claim_next_run(
+        "transformer-worker",
+        capabilities=[
+            {"framework": "transformers", "task_type": "text-classification"},
+        ],
+    )
+    assert transformer_claim["id"] == transformer_run["id"]
