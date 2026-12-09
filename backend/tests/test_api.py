@@ -124,7 +124,7 @@ def test_foundry_tracking_api_fails_closed_without_worker_token(monkeypatch):
     monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "")
     response = client.post(
         "/api/foundry/runs/run-1/events",
-        json={"worker_id": "worker-a", "message": "started"},
+        json={"worker_id": "worker-a", "lease_token": "x" * 32, "message": "started"},
     )
     assert response.status_code == 503
 
@@ -134,7 +134,7 @@ def test_foundry_tracking_api_rejects_invalid_worker_token(monkeypatch):
     response = client.post(
         "/api/foundry/runs/run-1/events",
         headers={"X-PolyGen-Worker-Token": "wrong-secret"},
-        json={"worker_id": "worker-a", "message": "started"},
+        json={"worker_id": "worker-a", "lease_token": "x" * 32, "message": "started"},
     )
     assert response.status_code == 401
 
@@ -143,7 +143,7 @@ def test_foundry_tracking_api_requires_worker_token(monkeypatch):
     monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-secret")
     response = client.post(
         "/api/foundry/runs/run-1/events",
-        json={"worker_id": "worker-a", "message": "started"},
+        json={"worker_id": "worker-a", "lease_token": "x" * 32, "message": "started"},
     )
     assert response.status_code == 401
 
