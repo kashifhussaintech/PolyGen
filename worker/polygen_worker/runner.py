@@ -93,13 +93,14 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
                 "dataset_id": context["dataset"]["id"],
                 "size_bytes": downloaded["size_bytes"],
             })
-            artifact_path = root / "model.joblib"
             framework = str((context.get("model") or {}).get("framework") or "").lower()
             task_type = str((context.get("model") or {}).get("task_type") or "").lower()
             if framework == "transformers" and task_type == "text-classification":
                 from .trainer_transformers import train_text_classifier
+                artifact_path = root / "model-bundle.zip"
                 metrics, artifact_path = train_text_classifier(context, dataset_path, artifact_path)
             else:
+                artifact_path = root / "model.joblib"
                 metrics, artifact_path = train_tabular(context, dataset_path, artifact_path)
             if keeper.lost.is_set():
                 raise RuntimeError("Worker lease was lost during model training")
