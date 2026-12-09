@@ -51,7 +51,7 @@ def test_worker_ticks_schedules_and_executes_automation_before_training(monkeypa
     assert "tick_schedules" in fake.calls
     assert ("claim_automation", 300) in fake.calls
     assert ("execute_automation", "automation-run-1", "a" * 48) in fake.calls
-    assert "claim_training" not in fake.calls
+    assert not any(isinstance(item, tuple) and item[0] == "claim_training" for item in fake.calls)
     assert fake.calls[-1] == "close"
 
 
@@ -72,5 +72,9 @@ def test_worker_once_exits_when_no_automation_or_training_is_queued(monkeypatch)
         once=True,
     )
 
-    assert "claim_training" in fake.calls
+    training_claim = next(item for item in fake.calls if isinstance(item, tuple) and item[0] == "claim_training")
+    assert training_claim[1] == [
+        {"framework": "scikit-learn", "task_type": "classification"},
+        {"framework": "scikit-learn", "task_type": "regression"},
+    ]
     assert fake.calls[-1] == "close"
