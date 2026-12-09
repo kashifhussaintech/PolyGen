@@ -99,9 +99,22 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
     try:
         client.record_event(run_id, lease_token, "info", "Worker claimed experiment run", {
             "worker_id": client.worker_id,
-            "adapter": "polygen.sklearn.tabular.v1",
         })
         context = client.get_run_context(run_id, lease_token)
+        framework = str((context.get("model") or {}).get("framework") or "").lower()
+        task_type = str((context.get("model") or {}).get("task_type") or "").lower()
+        adapter_name = (
+            "polygen.transformers.qlora.text-generation.v1"
+            if framework == "transformers" and task_type == "text-generation"
+            else "polygen.transformers.text-classification.v1"
+            if framework == "transformers" and task_type == "text-classification"
+            else "polygen.sklearn.tabular.v1"
+        )
+        client.record_event(run_id, lease_token, "info", "Training adapter selected", {
+            "framework": framework,
+            "task_type": task_type,
+            "adapter": adapter_name,
+        })
         with tempfile.TemporaryDirectory(prefix="polygen-worker-") as temp_dir:
             root = Path(temp_dir)
             filename = Path(context["dataset"]["original_filename"]).name
@@ -121,8 +134,6 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
                 "dataset_id": context["dataset"]["id"],
                 "size_bytes": downloaded["size_bytes"],
             })
-            framework = str((context.get("model") or {}).get("framework") or "").lower()
-            task_type = str((context.get("model") or {}).get("task_type") or "").lower()
             if framework == "transformers" and task_type == "text-generation":
                 from .trainer_llm import train_llm_lora
                 artifact_path = root / "qlora-adapter.zip"
