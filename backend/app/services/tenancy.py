@@ -3,6 +3,7 @@ from app.core.sqlite import connect_database
 from app.core.config import DATABASE_PATH
 from app.services import foundry as foundry_service
 from datetime import datetime, timezone
+from contextlib import contextmanager
 
 ROLE_LEVEL = {"viewer": 10, "editor": 20, "admin": 30, "owner": 40}
 VALID_ROLES = set(ROLE_LEVEL)
@@ -10,8 +11,8 @@ VALID_ROLES = set(ROLE_LEVEL)
 
 def _connect():
     # Ensure the project table exists before any membership query.
-    with foundry_service._connect():
-        pass
+    project_con = foundry_service._connect()
+    project_con.close()
     con = connect_database(DATABASE_PATH)
     con.execute("""
         CREATE TABLE IF NOT EXISTS foundry_project_members (
@@ -27,10 +28,19 @@ def _connect():
     return con
 
 
+@contextmanager
+def _connection():
+    con = _connect()
+    try:
+        yield con
+    finally:
+        con.close()
+
+
 def grant_project_role(project_id, user_id, role="viewer"):
     if role not in VALID_ROLES:
         raise ValueError("Unsupported project role")
-    with _connect() as con:
+    with _connection() as con:
         project = con.execute("SELECT id FROM foundry_projects WHERE id=?", (project_id,)).fetchone()
         user = con.execute("SELECT id FROM auth_users WHERE id=? AND status='active'", (user_id,)).fetchone()
         if project is None:
@@ -47,7 +57,7 @@ def grant_project_role(project_id, user_id, role="viewer"):
 
 
 def get_project_role(project_id, user_id):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute(
             "SELECT role FROM foundry_project_members WHERE project_id=? AND user_id=?",
             (project_id, user_id),
@@ -67,7 +77,7 @@ def require_project_role(project_id, user_id, minimum="viewer"):
 
 
 def require_model_role(model_id, user_id, minimum="viewer"):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("SELECT project_id FROM foundry_models WHERE id=?", (model_id,)).fetchone()
     if row is None or not row["project_id"]:
         raise LookupError("Foundry model not found")
@@ -76,7 +86,7 @@ def require_model_role(model_id, user_id, minimum="viewer"):
 
 
 def require_dataset_role(dataset_id, user_id, minimum="viewer"):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("SELECT project_id FROM foundry_datasets WHERE id=?", (dataset_id,)).fetchone()
     if row is None:
         raise LookupError("Foundry dataset not found")
@@ -85,7 +95,7 @@ def require_dataset_role(dataset_id, user_id, minimum="viewer"):
 
 
 def require_run_role(run_id, user_id, minimum="viewer"):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("SELECT project_id FROM foundry_experiment_runs WHERE id=?", (run_id,)).fetchone()
     if row is None:
         raise LookupError("Foundry experiment run not found")
@@ -94,7 +104,7 @@ def require_run_role(run_id, user_id, minimum="viewer"):
 
 
 def list_user_projects(user_id):
-    with _connect() as con:
+    with _connection() as con:
         rows = con.execute("""
             SELECT p.*, m.role AS current_user_role
             FROM foundry_projects p
@@ -106,7 +116,7 @@ def list_user_projects(user_id):
 
 
 def get_project_member(project_id, user_id):
-    with _connect() as con:
+    with _connection() as con:
         row = con.execute("""
             SELECT u.id AS user_id, u.email, u.display_name, m.role, m.created_at
             FROM foundry_project_members m
@@ -117,7 +127,7 @@ def get_project_member(project_id, user_id):
 
 
 def list_project_members(project_id):
-    with _connect() as con:
+    with _connection() as con:
         rows = con.execute("""
             SELECT u.id AS user_id, u.email, u.display_name, m.role, m.created_at
             FROM foundry_project_members m
