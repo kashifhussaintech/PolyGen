@@ -194,6 +194,88 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
         keeper.stop()
 
 
+class InferenceLeaseKeeper:
+    def __init__(self, client: PolyGenClient, request_id: str, lease_token: str, lease_seconds: int):
+        self.client = client
+        self.request_id = request_id
+        self.lease_token = lease_token
+        self.lease_seconds = lease_seconds
+        self.interval = max(5, lease_seconds // 3)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, name=f"polygen-inference-lease-{request_id[:8]}", daemon=True)
+        self.lost = threading.Event()
+        self.last_error: str | None = None
+
+    def start(self):
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    def _loop(self):
+        failures = 0
+        while not self._stop.wait(self.interval):
+            try:
+                self.client.heartbeat_inference(self.request_id, self.lease_token, self.lease_seconds)
+                failures = 0
+            except PolyGenAPIError as exc:
+                failures += 1
+                self.last_error = str(exc)
+                if exc.status_code in {401, 403, 404, 409} or failures >= 3:
+                    self.lost.set()
+                    return
+                LOGGER.warning("Temporary inference lease heartbeat failure (%s/3): %s", failures, exc)
+            except Exception as exc:
+                failures += 1
+                self.last_error = f"{type(exc).__name__}: {exc}"
+                if failures >= 3:
+                    self.lost.set()
+                    return
+                LOGGER.warning("Temporary inference heartbeat network failure (%s/3): %s", failures, exc)
+
+
+def process_inference(client: PolyGenClient, request: dict, lease_seconds: int = 300):
+    request_id = request["id"]
+    lease_token = request.get("lease_token")
+    if not isinstance(lease_token, str) or len(lease_token) < 32:
+        raise RuntimeError("Inference claim did not include a valid lease token")
+    keeper = InferenceLeaseKeeper(client, request_id, lease_token, lease_seconds)
+    keeper.start()
+    try:
+        client.record_inference_event = getattr(client, "record_inference_event", None)
+        context = client.get_inference_context(request_id, lease_token)
+        with tempfile.TemporaryDirectory(prefix="polygen-inference-") as temp_dir:
+            root = Path(temp_dir)
+            artifact_path = root / Path(context["artifact"]["filename"]).name
+            downloaded = client.download_model_artifact(context["artifact"], artifact_path)
+            if downloaded["sha256"] != context["artifact"]["sha256"]:
+                raise RuntimeError("Model artifact SHA-256 does not match deployment metadata")
+            if keeper.lost.is_set():
+                raise RuntimeError("Inference request lease was lost before prediction began")
+            from .inference import run_inference
+            inference_context = {
+                "request": context["request"],
+                "deployment": context["deployment"],
+                "model": context["model"],
+                "version": context["version"],
+            }
+            result = run_inference(inference_context, artifact_path, root / "loaded")
+            if keeper.lost.is_set():
+                raise RuntimeError("Inference request lease was lost before result submission")
+            completed = client.complete_inference(request_id, lease_token, result)
+            LOGGER.info("Inference request %s completed with status=%s", request_id, completed.get("status"))
+    except Exception as exc:
+        if not keeper.lost.is_set():
+            try:
+                client.fail_inference(request_id, lease_token, f"{type(exc).__name__}: {exc}")
+            except Exception:
+                LOGGER.exception("Could not mark inference request %s failed; its lease may have expired", request_id)
+        raise
+    finally:
+        keeper.stop()
+
+
 def run_worker(
     api_base: str,
     worker_token: str,
@@ -214,6 +296,7 @@ def run_worker(
             try:
                 client.recover_expired_runs()
                 client.recover_expired_automation_runs()
+                client.recover_expired_inference_requests()
 
                 now = time.monotonic()
                 if last_schedule_tick is None or now - last_schedule_tick >= 60:
@@ -233,6 +316,18 @@ def run_worker(
                         )
                     except Exception:
                         LOGGER.exception("Automation run %s failed", automation_run.get("id"))
+                    if once:
+                        return
+                    continue
+
+                inference_request = client.claim_next_inference(
+                    supported_capabilities, lease_seconds=300
+                )
+                if inference_request is not None:
+                    try:
+                        process_inference(client, inference_request, lease_seconds=300)
+                    except Exception:
+                        LOGGER.exception("Inference request %s failed", inference_request.get("id"))
                     if once:
                         return
                     continue
