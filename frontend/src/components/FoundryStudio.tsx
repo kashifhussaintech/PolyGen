@@ -115,6 +115,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [error, setError] = useState('')
   const projectLoadSequenceRef = useRef(0)
   const previewRequestSequenceRef = useRef(0)
+  const trackingRequestSequenceRef = useRef(0)
 
   const selectedProject = useMemo(
     () => projects.find(project => project.id === projectId) ?? null,
@@ -139,6 +140,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   async function loadProjectData(targetProjectId: string) {
     const requestSequence = ++projectLoadSequenceRef.current
     previewRequestSequenceRef.current += 1
+    trackingRequestSequenceRef.current += 1
+    setTrackingLoading(false)
     if (!targetProjectId) {
       setModels([])
       setDatasets([])
@@ -351,11 +354,12 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   }
 
   async function loadTracking(runId: string) {
-    if (trackingRunId === runId) {
+    if (trackingRunId === runId && tracking) {
       setTrackingRunId('')
       setTracking(null)
       return
     }
+    const requestSequence = ++trackingRequestSequenceRef.current
     setTrackingRunId(runId)
     setTracking(null)
     setTrackingLoading(true)
@@ -363,11 +367,13 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     try {
       const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/tracking')
       const result = await readResponse<TrackingHistory>(response)
-      setTracking(result)
+      if (requestSequence === trackingRequestSequenceRef.current) setTracking(result)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load experiment tracking history')
+      if (requestSequence === trackingRequestSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load experiment tracking history')
+      }
     } finally {
-      setTrackingLoading(false)
+      if (requestSequence === trackingRequestSequenceRef.current) setTrackingLoading(false)
     }
   }
 
