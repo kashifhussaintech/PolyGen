@@ -44,6 +44,12 @@ type Dataset = {
   preview?: Record<string, unknown>[]
 }
 type Preview = { rows: Record<string, unknown>[]; limit: number; row_count: number }
+type TrackingHistory = {
+  run_id: string
+  events: Array<{ id: number; level: string; message: string; metadata: Record<string, unknown>; created_at: string }>
+  metrics: Array<{ id: number; step: number; metrics: Record<string, number>; created_at: string }>
+  checkpoints: Array<{ id: number; name: string; step: number; artifact_uri: string; metrics: Record<string, number>; created_at: string }>
+}
 type ExperimentRun = {
   id: string
   model_id: string
@@ -97,6 +103,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [runs, setRuns] = useState<ExperimentRun[]>([])
+  const [trackingRunId, setTrackingRunId] = useState('')
+  const [tracking, setTracking] = useState<TrackingHistory | null>(null)
+  const [trackingLoading, setTrackingLoading] = useState(false)
   const [runModelId, setRunModelId] = useState('')
   const [runDatasetId, setRunDatasetId] = useState('')
   const [runParameters, setRunParameters] = useState('{"epochs": 3, "seed": 42}')
@@ -137,6 +146,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setSelectedDatasetId('')
       setPreview(null)
       setRuns([])
+      setTrackingRunId('')
+      setTracking(null)
       setRunModelId('')
       setRunDatasetId('')
       return
@@ -158,6 +169,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
       setRuns(runResult.items ?? [])
+      setTrackingRunId('')
+      setTracking(null)
       setRunModelId(current => modelResult.items?.some(model => model.id === current) ? current : modelResult.items?.[0]?.id ?? '')
       setRunDatasetId(current => nextDatasets.some(dataset => dataset.id === current && dataset.status === 'ready') ? current : nextDatasets.find(dataset => dataset.status === 'ready')?.id ?? '')
       setSelectedDatasetId(current =>
@@ -334,6 +347,27 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setError(cause instanceof Error ? cause.message : 'Could not cancel experiment')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function loadTracking(runId: string) {
+    if (trackingRunId === runId) {
+      setTrackingRunId('')
+      setTracking(null)
+      return
+    }
+    setTrackingRunId(runId)
+    setTracking(null)
+    setTrackingLoading(true)
+    setError('')
+    try {
+      const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/tracking')
+      const result = await readResponse<TrackingHistory>(response)
+      setTracking(result)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load experiment tracking history')
+    } finally {
+      setTrackingLoading(false)
     }
   }
 
@@ -632,6 +666,21 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
                   </div>
                   <span className={'foundry-run-status ' + run.status}>{run.status}</span>
                   {run.status === 'queued' && <button type="button" className="foundry-run-cancel" onClick={() => void cancelExperiment(run.id)} disabled={busy}>Cancel</button>}
+                  <button type="button" className="foundry-run-tracking-toggle" onClick={() => void loadTracking(run.id)} disabled={trackingLoading}>{trackingRunId === run.id ? 'Hide tracking' : 'View tracking'}</button>
+                  {trackingRunId === run.id && <div className="foundry-tracking-detail">
+                    {trackingLoading && <small>Loading tracking history…</small>}
+                    {!trackingLoading && tracking && <>
+                      <div className="foundry-tracking-grid">
+                        <div><strong>{tracking.events.length}</strong><span>Log events</span></div>
+                        <div><strong>{tracking.metrics.length}</strong><span>Metric points</span></div>
+                        <div><strong>{tracking.checkpoints.length}</strong><span>Checkpoints</span></div>
+                      </div>
+                      <section><b>Logs</b>{tracking.events.length ? tracking.events.map(event => <p key={event.id} className={'foundry-tracking-event ' + event.level}><span>{event.level.toUpperCase()}</span> {event.message} <small>{new Date(event.created_at).toLocaleString()}</small></p>) : <small>No log events recorded.</small>}</section>
+                      <section><b>Metric history</b>{tracking.metrics.length ? tracking.metrics.map(point => <p key={point.id}><strong>Step {point.step}</strong> {Object.entries(point.metrics).map(([key, value]) => key + ': ' + value).join(' · ')}</p>) : <small>No metrics recorded.</small>}</section>
+                      <section><b>Checkpoints</b>{tracking.checkpoints.length ? tracking.checkpoints.map(checkpoint => <p key={checkpoint.id}><strong>{checkpoint.name}</strong> · step {checkpoint.step}<small>{checkpoint.artifact_uri}</small></p>) : <small>No checkpoint references recorded.</small>}</section>
+                      <small className="foundry-tracking-note">Checkpoint entries are references; they do not verify that the remote artifact still exists.</small>
+                    </>}
+                  </div>}
                 </div>
               )
             })}
