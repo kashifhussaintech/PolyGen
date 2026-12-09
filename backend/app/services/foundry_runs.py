@@ -4,8 +4,10 @@ This module is the control plane only. It persists run requests and exposes
 atomic worker-claim/result operations; it deliberately does not pretend to
 execute training. A registered compute adapter/worker must call these methods.
 """
+import hmac
 import json
 import math
+import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -18,6 +20,10 @@ from app.services import foundry_datasets as dataset_service
 MAX_JSON_BYTES = 50_000
 MAX_ERROR_LENGTH = 2_000
 MAX_WORKER_ID_LENGTH = 120
+MIN_LEASE_SECONDS = 30
+MAX_LEASE_SECONDS = 600
+DEFAULT_LEASE_SECONDS = 120
+MAX_RUN_ATTEMPTS = 3
 RUN_STATUSES = {"queued", "running", "succeeded", "failed", "cancelled"}
 
 
@@ -47,12 +53,30 @@ def _connect():
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             started_at TEXT,
-            finished_at TEXT
+            finished_at TEXT,
+            lease_token TEXT,
+            lease_expires_at TEXT,
+            heartbeat_at TEXT,
+            cancel_requested INTEGER NOT NULL DEFAULT 0
         )
     """)
+    existing_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_experiment_runs)").fetchall()}
+    migrations = {
+        "lease_token": "TEXT",
+        "lease_expires_at": "TEXT",
+        "heartbeat_at": "TEXT",
+        "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+    }
+    for column, definition in migrations.items():
+        if column not in existing_columns:
+            con.execute(f"ALTER TABLE foundry_experiment_runs ADD COLUMN {column} {definition}")
     con.execute("""
         CREATE INDEX IF NOT EXISTS idx_foundry_runs_status_created
         ON foundry_experiment_runs(status, created_at)
+    """)
+    con.execute("""
+        CREATE INDEX IF NOT EXISTS idx_foundry_runs_lease_expiry
+        ON foundry_experiment_runs(status, lease_expires_at)
     """)
     con.execute("""
         CREATE INDEX IF NOT EXISTS idx_foundry_runs_project_created
@@ -68,6 +92,10 @@ def _decode(row):
     item["parameters"] = json.loads(item.pop("parameters_json"))
     metrics = item.pop("metrics_json")
     item["metrics"] = json.loads(metrics) if metrics else None
+    # Lease tokens are returned only once by claim_next_run, never by ordinary
+    # user-facing run reads.
+    item.pop("lease_token", None)
+    item["cancel_requested"] = bool(item.get("cancel_requested", 0))
     return item
 
 
@@ -139,11 +167,23 @@ def list_runs(*, project_id=None, model_id=None, status=None, limit=100):
     return [_decode(row) for row in rows]
 
 
-def claim_next_run(worker_id):
+def _validate_lease_seconds(lease_seconds):
+    if isinstance(lease_seconds, bool) or not isinstance(lease_seconds, int):
+        raise ValueError("Lease duration must be an integer")
+    if not MIN_LEASE_SECONDS <= lease_seconds <= MAX_LEASE_SECONDS:
+        raise ValueError(f"Lease duration must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS} seconds")
+
+
+def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS):
     worker_id = (worker_id or "").strip()
     if not worker_id or len(worker_id) > MAX_WORKER_ID_LENGTH:
         raise ValueError("Worker ID is required and must be at most 120 characters")
-    now = _now()
+    _validate_lease_seconds(lease_seconds)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    expires = (now_dt.timestamp() + lease_seconds)
+    lease_expires_at = datetime.fromtimestamp(expires, timezone.utc).isoformat()
+    lease_token = secrets.token_urlsafe(32)
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
@@ -156,12 +196,17 @@ def claim_next_run(worker_id):
         changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET status='running', worker_id=?, attempt=attempt+1,
-                   started_at=?, updated_at=?, error=NULL
+                   started_at=?, updated_at=?, error=NULL, lease_token=?,
+                   lease_expires_at=?, heartbeat_at=?, cancel_requested=0
                WHERE id=? AND status='queued'""",
-            (worker_id, now, now, row["id"]),
+            (worker_id, now, now, lease_token, lease_expires_at, now, row["id"]),
         ).rowcount
         con.commit()
-        return get_run(row["id"]) if changed == 1 else None
+        if changed != 1:
+            return None
+        run = get_run(row["id"])
+        run["lease_token"] = lease_token
+        return run
     except Exception:
         con.rollback()
         raise
@@ -169,7 +214,114 @@ def claim_next_run(worker_id):
         con.close()
 
 
-def _assert_worker_run(con, run_id, worker_id):
+def heartbeat_run(run_id, worker_id, lease_token, lease_seconds=DEFAULT_LEASE_SECONDS):
+    _validate_lease_seconds(lease_seconds)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    expires = datetime.fromtimestamp(now_dt.timestamp() + lease_seconds, timezone.utc).isoformat()
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
+        if row["lease_expires_at"] and row["lease_expires_at"] <= now:
+            raise PermissionError("Worker lease has expired; reclaim the run before continuing")
+        changed = con.execute(
+            """UPDATE foundry_experiment_runs
+               SET heartbeat_at=?, lease_expires_at=?, updated_at=?
+               WHERE id=? AND status='running' AND worker_id=? AND lease_token=?""",
+            (now, expires, now, run_id, worker_id, lease_token),
+        ).rowcount
+        if changed != 1:
+            raise PermissionError("Worker lease is no longer valid")
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return get_run(run_id)
+
+
+def is_cancel_requested(run_id, worker_id, lease_token):
+    con = _connect()
+    try:
+        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
+        return bool(row["cancel_requested"])
+    finally:
+        con.close()
+
+
+def acknowledge_cancel(run_id, worker_id, lease_token):
+    now = _now()
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
+        if not row["cancel_requested"]:
+            raise ValueError("Cancellation has not been requested")
+        con.execute(
+            """UPDATE foundry_experiment_runs
+               SET status='cancelled', finished_at=?, updated_at=?,
+                   lease_token=NULL, lease_expires_at=NULL, heartbeat_at=NULL
+               WHERE id=? AND status='running' AND worker_id=? AND lease_token=?""",
+            (now, now, run_id, worker_id, lease_token),
+        )
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return get_run(run_id)
+
+
+def recover_expired_runs(max_attempts=MAX_RUN_ATTEMPTS):
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 10:
+        raise ValueError("Maximum attempts must be between 1 and 10")
+    now = _now()
+    con = _connect()
+    requeued = failed = 0
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        rows = con.execute(
+            """SELECT id, attempt FROM foundry_experiment_runs
+               WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
+               ORDER BY lease_expires_at, id""",
+            (now,),
+        ).fetchall()
+        for row in rows:
+            if row["attempt"] >= max_attempts:
+                con.execute(
+                    """UPDATE foundry_experiment_runs
+                       SET status='failed', error='Worker lease expired after maximum attempts',
+                           finished_at=?, updated_at=?, worker_id=NULL, lease_token=NULL,
+                           lease_expires_at=NULL, heartbeat_at=NULL
+                       WHERE id=? AND status='running'""",
+                    (now, now, row["id"]),
+                )
+                failed += 1
+            else:
+                con.execute(
+                    """UPDATE foundry_experiment_runs
+                       SET status='queued', error='Worker lease expired; run requeued',
+                           updated_at=?, worker_id=NULL, started_at=NULL, lease_token=NULL,
+                           lease_expires_at=NULL, heartbeat_at=NULL, cancel_requested=0
+                       WHERE id=? AND status='running'""",
+                    (now, row["id"]),
+                )
+                requeued += 1
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
+    return {"requeued": requeued, "failed": failed}
+
+
+
+
+def _assert_worker_run(con, run_id, worker_id, lease_token=None):
     row = con.execute(
         "SELECT * FROM foundry_experiment_runs WHERE id=?", (run_id,)
     ).fetchone()
@@ -179,10 +331,14 @@ def _assert_worker_run(con, run_id, worker_id):
         raise ValueError("Only running experiments can be completed or failed")
     if row["worker_id"] != worker_id:
         raise PermissionError("Experiment run is owned by a different worker")
+    if lease_token is not None and (
+        not row["lease_token"] or not hmac.compare_digest(row["lease_token"], lease_token)
+    ):
+        raise PermissionError("Worker lease token is invalid")
     return row
 
 
-def complete_run(run_id, worker_id, metrics, artifact_uri=None):
+def complete_run(run_id, worker_id, metrics, artifact_uri=None, lease_token=None):
     if not isinstance(metrics, dict):
         raise ValueError("Run metrics must be an object")
     for name, value in metrics.items():
@@ -197,11 +353,14 @@ def complete_run(run_id, worker_id, metrics, artifact_uri=None):
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        _assert_worker_run(con, run_id, worker_id)
+        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
+        if row["cancel_requested"]:
+            raise ValueError("Cancellation was requested; acknowledge cancellation instead of completing")
         changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET status='succeeded', metrics_json=?, artifact_uri=?, error=NULL,
-                   finished_at=?, updated_at=?
+                   finished_at=?, updated_at=?, lease_token=NULL,
+                   lease_expires_at=NULL, heartbeat_at=NULL
                WHERE id=? AND status='running' AND worker_id=?""",
             (encoded_metrics, artifact_uri, now, now, run_id, worker_id),
         ).rowcount
@@ -216,7 +375,7 @@ def complete_run(run_id, worker_id, metrics, artifact_uri=None):
     return get_run(run_id)
 
 
-def fail_run(run_id, worker_id, error):
+def fail_run(run_id, worker_id, error, lease_token=None):
     message = str(error).strip()
     if not message:
         message = "Worker reported an unspecified error."
@@ -225,10 +384,11 @@ def fail_run(run_id, worker_id, error):
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        _assert_worker_run(con, run_id, worker_id)
+        _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         changed = con.execute(
             """UPDATE foundry_experiment_runs
-               SET status='failed', error=?, finished_at=?, updated_at=?
+               SET status='failed', error=?, finished_at=?, updated_at=?,
+                   lease_token=NULL, lease_expires_at=NULL, heartbeat_at=NULL
                WHERE id=? AND status='running' AND worker_id=?""",
             (message, now, now, run_id, worker_id),
         ).rowcount
@@ -254,16 +414,26 @@ def cancel_run(run_id):
         if row is None:
             con.commit()
             return None
-        if row["status"] != "queued":
-            raise ValueError("Only queued experiments can be cancelled; running workers must stop cooperatively")
-        changed = con.execute(
-            """UPDATE foundry_experiment_runs
-               SET status='cancelled', updated_at=?, finished_at=?
-               WHERE id=? AND status='queued'""",
-            (now, now, run_id),
-        ).rowcount
-        if changed != 1:
-            raise ValueError("Experiment run changed before cancellation")
+        if row["status"] == "running":
+            changed = con.execute(
+                """UPDATE foundry_experiment_runs
+                   SET cancel_requested=1, updated_at=?
+                   WHERE id=? AND status='running' AND cancel_requested=0""",
+                (now, run_id),
+            ).rowcount
+            if changed != 1:
+                raise ValueError("Cancellation has already been requested")
+        elif row["status"] == "queued":
+            changed = con.execute(
+                """UPDATE foundry_experiment_runs
+                   SET status='cancelled', updated_at=?, finished_at=?
+                   WHERE id=? AND status='queued'""",
+                (now, now, run_id),
+            ).rowcount
+            if changed != 1:
+                raise ValueError("Experiment run changed before cancellation")
+        else:
+            raise ValueError("Only queued or running experiments can be cancelled")
         con.commit()
     except Exception:
         con.rollback()
