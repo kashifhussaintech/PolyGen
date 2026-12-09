@@ -15,6 +15,7 @@ from app.services.image_validation import (
 )
 from app.services.storage import get_asset_path, create_presigned_download
 import secrets
+import logging
 
 router = APIRouter()
 class JobRequest(BaseModel):
@@ -239,12 +240,25 @@ async def upload_foundry_dataset(
         await file.close()
 
     try:
-        return foundry_datasets_service.register_dataset(
+        dataset = foundry_datasets_service.register_dataset(
             project_id=project_id,
             model_id=model_id or None,
             filename=file.filename or "dataset",
             content=content,
         )
+        if dataset.get("status") == "ready":
+            try:
+                foundry_automations_service.trigger_event(
+                    "dataset.ready",
+                    project_id,
+                    {"dataset_id": dataset["id"], "filename": dataset.get("original_filename")},
+                    idempotency_key=dataset["id"],
+                )
+            except Exception:
+                logging.getLogger("polygen.automation").exception(
+                    "Dataset was saved but its automation event could not be queued"
+                )
+        return dataset
     except foundry_datasets_service.DatasetTooLargeError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except LookupError as exc:
@@ -286,6 +300,7 @@ def get_foundry_dataset(dataset_id: str, user=Depends(get_current_user)):
 # PolyGen AI Model Foundry: persistent experiment-run control plane.
 # Run records are queued for an external worker; these routes never simulate training.
 from app.services import foundry_runs as foundry_runs_service
+from app.services import foundry_automations as foundry_automations_service
 
 
 class FoundryRunRequest(BaseModel):
@@ -583,10 +598,22 @@ def complete_foundry_run(
             if artifact_uri and artifact_uri != artifact["uri"]:
                 raise HTTPException(status_code=422, detail="artifact_uri does not match the verified artifact record")
             artifact_uri = artifact["uri"]
-        return foundry_runs_service.complete_run(
+        completed = foundry_runs_service.complete_run(
             run_id, payload.worker_id, payload.metrics, artifact_uri,
             lease_token=payload.lease_token,
         )
+        try:
+            foundry_automations_service.trigger_event(
+                "experiment.succeeded",
+                completed["project_id"],
+                {"run_id": run_id, "model_id": completed["model_id"], "metrics": completed.get("metrics") or {}},
+                idempotency_key=run_id,
+            )
+        except Exception:
+            logging.getLogger("polygen.automation").exception(
+                "Experiment completed but its automation event could not be queued"
+            )
+        return completed
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
@@ -603,9 +630,21 @@ def fail_foundry_run(
 ):
     _require_foundry_worker_token(worker_token)
     try:
-        return foundry_runs_service.fail_run(
+        failed = foundry_runs_service.fail_run(
             run_id, payload.worker_id, payload.error, lease_token=payload.lease_token
         )
+        try:
+            foundry_automations_service.trigger_event(
+                "experiment.failed",
+                failed["project_id"],
+                {"run_id": run_id, "model_id": failed["model_id"], "error": failed.get("error")},
+                idempotency_key=run_id,
+            )
+        except Exception:
+            logging.getLogger("polygen.automation").exception(
+                "Experiment failed but its automation event could not be queued"
+            )
+        return failed
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
