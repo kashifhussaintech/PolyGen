@@ -13,6 +13,8 @@ import {
   Upload,
 } from 'lucide-react'
 import './FoundryStudio.css'
+import FoundryAuthGate from './FoundryAuthGate'
+import { authenticatedFetch } from '../lib/auth'
 
 type Project = { id: string; name: string; description?: string }
 type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null }
@@ -86,7 +88,8 @@ function displayValue(value: unknown) {
   return String(value)
 }
 
-export default function FoundryStudio({ apiBase }: { apiBase: string }) {
+function FoundryWorkspace({ apiBase }: { apiBase: string }) {
+  const apiFetch = (input: RequestInfo | URL, init: RequestInit = {}) => authenticatedFetch(input, init, apiBase)
   const [projects, setProjects] = useState<Project[]>([])
   const [models, setModels] = useState<Model[]>([])
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -126,7 +129,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(apiBase + '/foundry/projects')
+      const response = await apiFetch(apiBase + '/foundry/projects')
       const result = await readResponse<{ items: Project[] }>(response)
       setProjects(result.items ?? [])
       setProjectId(current => current || result.items?.[0]?.id || '')
@@ -158,9 +161,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     try {
       const [modelResponse, datasetResponse, runResponse] = await Promise.all([
-        fetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
-        fetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
-        fetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
       ])
       const [modelResult, datasetResult, runResult] = await Promise.all([
         readResponse<{ items: Model[] }>(modelResponse),
@@ -201,7 +204,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/projects', {
+      const response = await apiFetch(apiBase + '/foundry/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
@@ -226,7 +229,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/models', {
+      const response = await apiFetch(apiBase + '/foundry/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -290,7 +293,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       form.append('project_id', projectId)
       if (modelId) form.append('model_id', modelId)
       form.append('file', selectedFile)
-      const response = await fetch(apiBase + '/foundry/datasets', { method: 'POST', body: form })
+      const response = await apiFetch(apiBase + '/foundry/datasets', { method: 'POST', body: form })
       const dataset = await readResponse<Dataset>(response)
       setDatasets(current => [dataset, ...current.filter(item => item.id !== dataset.id)])
       setSelectedDatasetId(dataset.id)
@@ -321,7 +324,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
         throw new Error('Experiment parameters must be a JSON object.')
       }
-      const response = await fetch(apiBase + '/foundry/runs', {
+      const response = await apiFetch(apiBase + '/foundry/runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model_id: runModelId, dataset_id: runDatasetId, parameters }),
@@ -342,7 +345,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
       const run = await readResponse<ExperimentRun>(response)
       setRuns(current => current.map(item => item.id === run.id ? run : item))
       setNotice('Queued experiment cancelled.')
@@ -365,7 +368,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setTrackingLoading(true)
     setError('')
     try {
-      const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/tracking')
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/tracking')
       const result = await readResponse<TrackingHistory>(response)
       if (requestSequence === trackingRequestSequenceRef.current) setTracking(result)
     } catch (cause) {
@@ -384,7 +387,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setPreview(null)
     setError('')
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         apiBase + '/foundry/datasets/' + encodeURIComponent(dataset.id) + '/preview?limit=20',
       )
       const result = await readResponse<Preview & { dataset_id: string }>(response)
@@ -694,5 +697,14 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
         )}
       </section>
     </div>
+  )
+}
+
+
+export default function FoundryStudio({ apiBase }: { apiBase: string }) {
+  return (
+    <FoundryAuthGate apiBase={apiBase}>
+      <FoundryWorkspace apiBase={apiBase} />
+    </FoundryAuthGate>
   )
 }
