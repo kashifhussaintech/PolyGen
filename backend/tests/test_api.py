@@ -156,3 +156,64 @@ def test_foundry_project_api_requires_authentication():
 def test_foundry_model_list_requires_project_id_and_authentication():
     response = client.get("/api/foundry/models")
     assert response.status_code == 401
+
+
+def test_worker_cannot_complete_run_without_verified_artifact(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-worker-secret")
+    response = client.post(
+        "/api/foundry/runs/run-123/complete",
+        headers={"X-PolyGen-Worker-Token": "configured-worker-secret"},
+        json={
+            "worker_id": "worker-a",
+            "lease_token": "x" * 32,
+            "metrics": {"accuracy": 0.95},
+        },
+    )
+    assert response.status_code == 422
+    assert "verified model artifact" in response.json()["detail"]
+
+
+def test_worker_completion_rechecks_verified_artifact_bytes(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-worker-secret")
+    monkeypatch.setattr(
+        routes.foundry_runs_service,
+        "get_leased_run",
+        lambda run_id, worker_id, lease_token: {
+            "id": run_id, "project_id": "project-123", "model_id": "model-123"
+        },
+    )
+    verified = {
+        "id": "artifact-123",
+        "worker_id": "worker-a",
+        "uri": "r2://polygen/models/model.joblib",
+        "status": "verified",
+    }
+    verification_calls = []
+    def verify(project_id, run_id, artifact_id, worker_id):
+        verification_calls.append((project_id, run_id, artifact_id, worker_id))
+        return verified
+    monkeypatch.setattr(routes.foundry_artifacts_service, "verify_upload", verify)
+    completed = {
+        "id": "run-123",
+        "project_id": "project-123",
+        "model_id": "model-123",
+        "metrics": {"accuracy": 0.95},
+        "status": "succeeded",
+    }
+    monkeypatch.setattr(routes.foundry_runs_service, "complete_run", lambda *args, **kwargs: completed)
+    monkeypatch.setattr(routes.foundry_automations_service, "trigger_event", lambda *args, **kwargs: [])
+    response = client.post(
+        "/api/foundry/runs/run-123/complete",
+        headers={"X-PolyGen-Worker-Token": "configured-worker-secret"},
+        json={
+            "worker_id": "worker-a",
+            "lease_token": "x" * 32,
+            "metrics": {"accuracy": 0.95},
+            "artifact_id": "artifact-123",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "succeeded"
+    assert verification_calls == [("project-123", "run-123", "artifact-123", "worker-a")]
