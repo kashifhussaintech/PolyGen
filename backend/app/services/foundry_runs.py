@@ -74,6 +74,8 @@ def _decode(row):
 def _encode_object(value, label):
     if not isinstance(value, dict):
         raise ValueError(f"{label} must be an object")
+    if any(not isinstance(key, str) for key in value):
+        raise ValueError(f"{label} keys must be strings")
     try:
         encoded = json.dumps(value, separators=(",", ":"), sort_keys=True, allow_nan=False)
     except (TypeError, ValueError) as exc:
@@ -97,7 +99,7 @@ def create_run(*, model_id, dataset_id, parameters=None):
     if model.get("lifecycle_status") == "archived":
         raise ValueError("Archived models cannot start experiments")
 
-    encoded_parameters = _encode_object(parameters or {}, "Run parameters")
+    encoded_parameters = _encode_object(parameters if parameters is not None else {}, "Run parameters")
     now, run_id = _now(), str(uuid.uuid4())
     with _connect() as con:
         con.execute(
@@ -181,12 +183,14 @@ def _assert_worker_run(con, run_id, worker_id):
 
 
 def complete_run(run_id, worker_id, metrics, artifact_uri=None):
-    encoded_metrics = _encode_object(metrics, "Run metrics")
+    if not isinstance(metrics, dict):
+        raise ValueError("Run metrics must be an object")
     for name, value in metrics.items():
         if not isinstance(name, str) or isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError("Run metrics must contain numeric values only")
         if not math.isfinite(value):
             raise ValueError("Run metrics must be finite numbers")
+    encoded_metrics = _encode_object(metrics, "Run metrics")
     if artifact_uri is not None and (not isinstance(artifact_uri, str) or len(artifact_uri) > 1000):
         raise ValueError("Artifact URI must be a string of at most 1000 characters")
     now = _now()
