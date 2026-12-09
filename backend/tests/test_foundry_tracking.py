@@ -83,7 +83,7 @@ def test_tracking_checkpoint_requires_durable_uri_and_unique_identity(tracked_ru
         foundry_tracking.record_checkpoint(run["id"], worker, "bad", 1, "../weights.bin", lease_token=lease_token)
     foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin", lease_token=lease_token)
     with pytest.raises(ValueError, match="already"):
-        foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin")
+        foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin", lease_token=lease_token)
 
 
 def test_tracking_limits_and_unknown_run(tracked_run):
