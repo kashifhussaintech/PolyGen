@@ -260,3 +260,61 @@ def get_foundry_dataset(dataset_id: str):
     if dataset is None:
         raise HTTPException(status_code=404, detail="Foundry dataset not found")
     return dataset
+
+
+# ---------------------------------------------------------------------------
+# PolyGen AI Model Foundry: persistent experiment-run control plane.
+# Run records are queued for an external worker; these routes never simulate training.
+from app.services import foundry_runs as foundry_runs_service
+
+
+class FoundryRunRequest(BaseModel):
+    model_id: str = Field(min_length=1, max_length=80)
+    dataset_id: str = Field(min_length=1, max_length=80)
+    parameters: dict = Field(default_factory=dict)
+
+
+@router.post("/foundry/runs", status_code=202)
+def create_foundry_run(payload: FoundryRunRequest):
+    try:
+        return foundry_runs_service.create_run(**payload.model_dump())
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/runs")
+def get_foundry_runs(
+    project_id: str | None = None,
+    model_id: str | None = None,
+    status: str | None = None,
+    limit: int = 100,
+):
+    try:
+        return {
+            "items": foundry_runs_service.list_runs(
+                project_id=project_id, model_id=model_id, status=status, limit=limit
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/runs/{run_id}")
+def get_foundry_run(run_id: str):
+    run = foundry_runs_service.get_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Foundry experiment run not found")
+    return run
+
+
+@router.post("/foundry/runs/{run_id}/cancel")
+def cancel_foundry_run(run_id: str):
+    try:
+        run = foundry_runs_service.cancel_run(run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if run is None:
+        raise HTTPException(status_code=404, detail="Foundry experiment run not found")
+    return run

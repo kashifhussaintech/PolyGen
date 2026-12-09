@@ -84,3 +84,32 @@
 .foundry-preview-table{min-width:420px}
 @media(max-width:980px){.foundry-workspace-grid{grid-template-columns:1fr}.foundry-overview-panel{min-height:0}}
 @media(max-width:760px){.foundry-heading{align-items:flex-start;flex-direction:column}.foundry-dataset-layout{grid-template-columns:1fr}.foundry-dataset-list{max-height:230px}.foundry-upload-footer{align-items:stretch;flex-direction:column}.foundry-upload-footer button{width:100%;min-height:40px}.foundry-upload-footer small{max-width:none}}
+
+.foundry-runs-panel{padding:18px;margin-top:15px}
+.foundry-runs-panel .foundry-list-heading h2{display:flex;align-items:center;gap:8px}
+.foundry-runs-panel .foundry-list-heading h2 svg{color:#a99cff}
+.foundry-run-form{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end;padding:14px;border:1px solid #292f42;background:#0d111d;border-radius:9px}
+.foundry-run-form .foundry-field{margin:0}
+.foundry-run-form textarea{display:block;width:100%;resize:vertical;min-height:72px;background:#090d16;border:1px solid #2a3042;border-radius:7px;padding:10px;color:#e5e7f2;font:10px/1.5 'DM Mono';outline:none}
+.foundry-run-form textarea:focus{border-color:#8778df}
+.foundry-run-parameters{grid-column:1/-1}
+.foundry-run-submit{display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:9px 13px;background:#7565d6;border:1px solid #9284ec;border-radius:7px;color:#fff;font:600 10px 'DM Sans';cursor:pointer}
+.foundry-run-submit:disabled{opacity:.45;cursor:not-allowed}
+.foundry-run-boundary{display:flex;align-items:flex-start;gap:8px;margin:12px 0;padding:10px 11px;border:1px solid #59482a;border-radius:7px;background:#282216;color:#e3c47e;font-size:9px;line-height:1.5}
+.foundry-run-boundary svg{flex-shrink:0;margin-top:1px}
+.foundry-run-list{display:grid;gap:7px}
+.foundry-run-item{display:flex;align-items:center;gap:10px;min-width:0;padding:11px;border:1px solid #252c3e;border-radius:8px;background:#0d111c}
+.foundry-run-main{display:grid;gap:4px;min-width:0;flex:1}
+.foundry-run-main strong{overflow-wrap:anywhere;color:#dce0ed;font-size:10px}
+.foundry-run-main strong span{color:#8277c7;padding:0 4px}
+.foundry-run-main small{color:#77829a;font-size:8px;line-height:1.4;overflow-wrap:anywhere}
+.foundry-run-main .foundry-run-error{color:#ff9da9}
+.foundry-run-status{flex-shrink:0;border-radius:20px;padding:5px 8px;background:#292d3b;color:#c2c9d8;font-size:8px;font-weight:700;text-transform:uppercase}
+.foundry-run-status.queued{background:#302c20;color:#e5c77e}
+.foundry-run-status.running{background:#1d2941;color:#a9c9ff}
+.foundry-run-status.succeeded{background:#163025;color:#91dfb6}
+.foundry-run-status.failed{background:#351e27;color:#ffabb9}
+.foundry-run-status.cancelled{background:#292d38;color:#a6adbd}
+.foundry-run-cancel{flex-shrink:0;padding:6px 9px;border:1px solid #59404a;border-radius:6px;background:#251820;color:#ffb3bf;font:600 9px 'DM Sans';cursor:pointer}
+.foundry-run-cancel:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:760px){.foundry-run-form{grid-template-columns:1fr}.foundry-run-parameters{grid-column:auto}.foundry-run-item{align-items:flex-start;flex-wrap:wrap}.foundry-run-main{flex-basis:calc(100% - 10px)}}

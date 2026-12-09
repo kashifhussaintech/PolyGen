@@ -3,10 +3,12 @@ import type { FormEvent } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
+  Activity,
   CheckCircle2,
   Database,
   FileSpreadsheet,
   FolderPlus,
+  Play,
   RefreshCw,
   Upload,
 } from 'lucide-react'
@@ -42,6 +44,17 @@ type Dataset = {
   preview?: Record<string, unknown>[]
 }
 type Preview = { rows: Record<string, unknown>[]; limit: number; row_count: number }
+type ExperimentRun = {
+  id: string
+  model_id: string
+  dataset_id: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  parameters: Record<string, unknown>
+  metrics?: Record<string, number> | null
+  error?: string | null
+  created_at: string
+  attempt: number
+}
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = ['.csv', '.json', '.jsonl']
@@ -78,6 +91,10 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [selectedDatasetId, setSelectedDatasetId] = useState('')
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [runs, setRuns] = useState<ExperimentRun[]>([])
+  const [runModelId, setRunModelId] = useState('')
+  const [runDatasetId, setRunDatasetId] = useState('')
+  const [runParameters, setRunParameters] = useState('{"epochs": 3, "seed": 42}')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
@@ -110,21 +127,29 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setActiveDataset(null)
       setSelectedDatasetId('')
       setPreview(null)
+      setRuns([])
+      setRunModelId('')
+      setRunDatasetId('')
       return
     }
     setError('')
     try {
-      const [modelResponse, datasetResponse] = await Promise.all([
+      const [modelResponse, datasetResponse, runResponse] = await Promise.all([
         fetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
         fetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
+        fetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
       ])
-      const [modelResult, datasetResult] = await Promise.all([
+      const [modelResult, datasetResult, runResult] = await Promise.all([
         readResponse<{ items: Model[] }>(modelResponse),
         readResponse<{ items: Dataset[] }>(datasetResponse),
+        readResponse<{ items: ExperimentRun[] }>(runResponse),
       ])
       const nextDatasets = datasetResult.items ?? []
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
+      setRuns(runResult.items ?? [])
+      setRunModelId(current => modelResult.items?.some(model => model.id === current) ? current : modelResult.items?.[0]?.id ?? '')
+      setRunDatasetId(current => nextDatasets.some(dataset => dataset.id === current && dataset.status === 'ready') ? current : nextDatasets.find(dataset => dataset.status === 'ready')?.id ?? '')
       setSelectedDatasetId(current =>
         nextDatasets.some(dataset => dataset.id === current) ? current : nextDatasets[0]?.id ?? '',
       )
@@ -217,6 +242,49 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setNotice('Registered ' + dataset.original_filename + ' successfully.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Dataset upload failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createExperiment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!projectId || !runModelId || !runDatasetId || busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const parameters = JSON.parse(runParameters || '{}')
+      if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+        throw new Error('Experiment parameters must be a JSON object.')
+      }
+      const response = await fetch(apiBase + '/foundry/runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model_id: runModelId, dataset_id: runDatasetId, parameters }),
+      })
+      const run = await readResponse<ExperimentRun>(response)
+      setRuns(current => [run, ...current.filter(item => item.id !== run.id)])
+      setNotice('Experiment queued. It will wait for a configured compute worker; no training is running yet.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not queue experiment')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function cancelExperiment(runId: string) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
+      const run = await readResponse<ExperimentRun>(response)
+      setRuns(current => current.map(item => item.id === run.id ? run : item))
+      setNotice('Queued experiment cancelled.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not cancel experiment')
     } finally {
       setBusy(false)
     }
@@ -406,6 +474,59 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
                 )}
               </div>
             )}
+          </div>
+        )}
+      </section>
+
+      <section className="foundry-panel foundry-runs-panel">
+        <div className="foundry-list-heading">
+          <div><h2><Activity size={15} /> Experiment runs</h2><p>Queue and inspect experiments for validated datasets.</p></div>
+          <span>{runs.length} total</span>
+        </div>
+        <form className="foundry-run-form" onSubmit={createExperiment}>
+          <label className="foundry-field">
+            <span>Model</span>
+            <select value={runModelId} onChange={event => setRunModelId(event.target.value)} disabled={!models.length || busy}>
+              <option value="">Select a model</option>
+              {models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.task_type}</option>)}
+            </select>
+          </label>
+          <label className="foundry-field">
+            <span>Validated dataset</span>
+            <select value={runDatasetId} onChange={event => setRunDatasetId(event.target.value)} disabled={busy}>
+              <option value="">Select a ready dataset</option>
+              {datasets.filter(dataset => dataset.status === 'ready').map(dataset => <option key={dataset.id} value={dataset.id}>{dataset.original_filename} · {dataset.row_count.toLocaleString()} rows</option>)}
+            </select>
+          </label>
+          <label className="foundry-field foundry-run-parameters">
+            <span>Experiment parameters <em>JSON object · max 50 KB</em></span>
+            <textarea value={runParameters} onChange={event => setRunParameters(event.target.value)} rows={3} spellCheck={false} disabled={busy} />
+          </label>
+          <button className="foundry-run-submit" type="submit" disabled={!projectId || !runModelId || !runDatasetId || busy}>
+            <Play size={14} /> Queue experiment
+          </button>
+        </form>
+        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted in the queue. A compute worker / training adapter is not configured yet, so queued runs will not start training until that integration is deployed.</div>
+        {runs.length === 0 ? (
+          <div className="foundry-empty-inline">No experiments queued for this workspace.</div>
+        ) : (
+          <div className="foundry-run-list">
+            {runs.map(run => {
+              const model = models.find(item => item.id === run.model_id)
+              const dataset = datasets.find(item => item.id === run.dataset_id)
+              return (
+                <div className="foundry-run-item" key={run.id}>
+                  <div className="foundry-run-main">
+                    <strong>{model?.name ?? 'Model'} <span>×</span> {dataset?.original_filename ?? 'Dataset'}</strong>
+                    <small>{new Date(run.created_at).toLocaleString()} · Attempt {run.attempt}</small>
+                    {run.error && <small className="foundry-run-error">{run.error}</small>}
+                    {run.metrics && <small>Metrics: {JSON.stringify(run.metrics)}</small>}
+                  </div>
+                  <span className={'foundry-run-status ' + run.status}>{run.status}</span>
+                  {run.status === 'queued' && <button type="button" className="foundry-run-cancel" onClick={() => void cancelExperiment(run.id)} disabled={busy}>Cancel</button>}
+                </div>
+              )
+            })}
           </div>
         )}
       </section>
