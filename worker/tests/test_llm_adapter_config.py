@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from polygen_worker.trainer import TrainingAdapterError
+from polygen_worker import trainer_llm
 from polygen_worker.trainer_llm import _validated_config
 
 
@@ -70,3 +71,7 @@ def test_llm_adapter_rejects_unsafe_or_unbounded_parameters():
     context["run"]["parameters"]["shell_command"] = "echo unsafe"
     with pytest.raises(TrainingAdapterError, match="Unsupported LLM training parameters"):
         _validated_config(context, _frame())
+
+
+def test_llm_adapter_has_training_split_dependency():
+    assert callable(trainer_llm.train_test_split)
