@@ -12,6 +12,7 @@ RUN apt-get update \
 
 WORKDIR /opt/polygen-worker
 COPY requirements.txt ./requirements.txt
+COPY requirements-transformers.txt ./requirements-transformers.txt
 RUN python -m pip install --upgrade pip \
     && pip install -r requirements.txt \
     && if [ "$INSTALL_TRANSFORMERS" = "true" ]; then pip install -r requirements-transformers.txt; fi
