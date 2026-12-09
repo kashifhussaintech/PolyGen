@@ -281,6 +281,22 @@ def revoke_refresh_token(refresh_token):
     return changed == 1
 
 
+def revoke_refresh_token_for_user(refresh_token, user_id):
+    """Revoke a refresh session only when it belongs to the authenticated user."""
+    if not isinstance(refresh_token, str) or not refresh_token:
+        return False
+    if not isinstance(user_id, str) or not user_id:
+        return False
+    token_hash = hashlib.sha256(refresh_token.encode()).hexdigest()
+    with _connection() as con:
+        changed = con.execute(
+            """UPDATE auth_refresh_sessions SET revoked_at=?
+               WHERE token_hash=? AND user_id=? AND revoked_at IS NULL""",
+            (_now(), token_hash, user_id),
+        ).rowcount
+    return changed == 1
+
+
 def _rate_key(identity):
     if not isinstance(identity, str) or not identity.strip():
         raise ValueError("Rate-limit identity is required")
