@@ -54,6 +54,29 @@ class PolyGenClient:
         response = self.api.post("foundry/workers/runs/recover-expired")
         return self._json(response)
 
+    def recover_expired_automation_runs(self):
+        response = self.api.post("foundry/workers/automations/runs/recover-expired")
+        return self._json(response)
+
+    def tick_automation_schedules(self):
+        response = self.api.post("foundry/workers/automations/schedules/tick")
+        return self._json(response)
+
+    def claim_next_automation_run(self, lease_seconds: int = 300):
+        response = self.api.post(
+            "foundry/workers/automations/runs/claim",
+            json={"worker_id": self.worker_id, "lease_seconds": lease_seconds},
+        )
+        return self._json(response)
+
+    def execute_automation_run(self, run_id: str, lease_token: str):
+        response = self.api.post(
+            f"foundry/workers/automations/runs/{run_id}/execute",
+            json={"worker_id": self.worker_id, "lease_token": lease_token},
+            timeout=300,
+        )
+        return self._json(response)
+
     def claim_next_run(self, lease_seconds: int = 120):
         response = self.api.post(
             "foundry/workers/runs/claim",
