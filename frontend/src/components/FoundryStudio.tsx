@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   AlertCircle,
@@ -15,7 +15,7 @@ import {
 import './FoundryStudio.css'
 
 type Project = { id: string; name: string; description?: string }
-type Model = { id: string; name: string; task_type: string; project_id: string | null }
+type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null }
 type DatasetColumn = {
   name: string
   inferred_type: string
@@ -87,6 +87,11 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [projectId, setProjectId] = useState('')
   const [modelId, setModelId] = useState('')
   const [projectName, setProjectName] = useState('')
+  const [newModelName, setNewModelName] = useState('')
+  const [newModelTaskType, setNewModelTaskType] = useState('classification')
+  const [newModelFramework, setNewModelFramework] = useState('scikit-learn')
+  const [newModelBase, setNewModelBase] = useState('')
+  const [newModelDescription, setNewModelDescription] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [selectedDatasetId, setSelectedDatasetId] = useState('')
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
@@ -99,6 +104,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const projectLoadSequenceRef = useRef(0)
+  const previewRequestSequenceRef = useRef(0)
 
   const selectedProject = useMemo(
     () => projects.find(project => project.id === projectId) ?? null,
@@ -121,6 +128,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   }
 
   async function loadProjectData(targetProjectId: string) {
+    const requestSequence = ++projectLoadSequenceRef.current
+    previewRequestSequenceRef.current += 1
     if (!targetProjectId) {
       setModels([])
       setDatasets([])
@@ -144,6 +153,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
         readResponse<{ items: Dataset[] }>(datasetResponse),
         readResponse<{ items: ExperimentRun[] }>(runResponse),
       ])
+      if (requestSequence !== projectLoadSequenceRef.current) return
       const nextDatasets = datasetResult.items ?? []
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
@@ -158,7 +168,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       )
       setPreview(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load project datasets')
+      if (requestSequence === projectLoadSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load project datasets')
+      }
     }
   }
 
@@ -185,6 +197,41 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setNotice('Workspace "' + project.name + '" created.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create workspace')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createModel(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = newModelName.trim()
+    if (!projectId || !name || busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await fetch(apiBase + '/foundry/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          task_type: newModelTaskType,
+          framework: newModelFramework,
+          project_id: projectId,
+          base_model: newModelBase.trim() || null,
+          description: newModelDescription.trim(),
+        }),
+      })
+      const model = await readResponse<Model>(response)
+      setModels(current => [model, ...current.filter(item => item.id !== model.id)])
+      setModelId(model.id)
+      setRunModelId(model.id)
+      setNewModelName('')
+      setNewModelBase('')
+      setNewModelDescription('')
+      setNotice('Model "' + model.name + '" registered. It is a configuration record; training starts only through a configured worker.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not register model')
     } finally {
       setBusy(false)
     }
@@ -291,6 +338,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   }
 
   async function selectDataset(dataset: Dataset) {
+    const requestSequence = ++previewRequestSequenceRef.current
     setSelectedDatasetId(dataset.id)
     setActiveDataset(dataset)
     setPreview(null)
@@ -300,9 +348,11 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
         apiBase + '/foundry/datasets/' + encodeURIComponent(dataset.id) + '/preview?limit=20',
       )
       const result = await readResponse<Preview & { dataset_id: string }>(response)
-      setPreview(result)
+      if (requestSequence === previewRequestSequenceRef.current) setPreview(result)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load dataset preview')
+      if (requestSequence === previewRequestSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load dataset preview')
+      }
     }
   }
 
@@ -356,6 +406,64 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
               {models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.task_type}</option>)}
             </select>
           </label>
+
+          <div className="foundry-model-create">
+            <div className="foundry-model-create-heading">
+              <strong>Register a model</strong>
+              <span>Create the model configuration used by your experiments.</span>
+            </div>
+            <form className="foundry-model-form" onSubmit={createModel}>
+              <label className="foundry-field foundry-model-name">
+                <span>Model name</span>
+                <input value={newModelName} onChange={event => setNewModelName(event.target.value)} maxLength={120} placeholder="e.g. Customer churn baseline" required disabled={!projectId || busy} />
+              </label>
+              <label className="foundry-field">
+                <span>Task type</span>
+                <select value={newModelTaskType} onChange={event => setNewModelTaskType(event.target.value)} disabled={!projectId || busy}>
+                  <option value="classification">Classification</option>
+                  <option value="regression">Regression</option>
+                  <option value="anomaly-detection">Anomaly detection</option>
+                  <option value="text-generation">Text generation</option>
+                  <option value="text-classification">Text classification</option>
+                  <option value="embeddings">Embeddings</option>
+                  <option value="image-classification">Image classification</option>
+                  <option value="object-detection">Object detection</option>
+                  <option value="segmentation">Segmentation</option>
+                  <option value="text-to-image">Text to image</option>
+                  <option value="image-to-image">Image to image</option>
+                  <option value="speech-to-text">Speech to text</option>
+                  <option value="text-to-speech">Text to speech</option>
+                  <option value="audio-classification">Audio classification</option>
+                  <option value="text-to-3d">Text to 3D</option>
+                  <option value="image-to-3d">Image to 3D</option>
+                  <option value="3d-processing">3D processing</option>
+                </select>
+              </label>
+              <label className="foundry-field">
+                <span>Framework</span>
+                <select value={newModelFramework} onChange={event => setNewModelFramework(event.target.value)} disabled={!projectId || busy}>
+                  <option value="scikit-learn">scikit-learn</option>
+                  <option value="pytorch">PyTorch</option>
+                  <option value="transformers">Transformers</option>
+                  <option value="torchvision">TorchVision</option>
+                  <option value="diffusers">Diffusers</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+              <label className="foundry-field">
+                <span>Base model <em>Optional</em></span>
+                <input value={newModelBase} onChange={event => setNewModelBase(event.target.value)} maxLength={300} placeholder="e.g. Qwen/Qwen2.5-1.5B-Instruct" disabled={!projectId || busy} />
+              </label>
+              <label className="foundry-field foundry-model-description">
+                <span>Description <em>Optional</em></span>
+                <input value={newModelDescription} onChange={event => setNewModelDescription(event.target.value)} maxLength={2000} placeholder="What this model is intended to do" disabled={!projectId || busy} />
+              </label>
+              <button className="foundry-run-submit foundry-model-submit" type="submit" disabled={!projectId || !newModelName.trim() || busy}>
+                {busy ? 'Registering…' : 'Register model'}
+              </button>
+            </form>
+            {!projectId && <small className="foundry-model-hint">Create or select a workspace before registering a model.</small>}
+          </div>
 
           <form onSubmit={uploadDataset}>
             <label className={'foundry-file-drop ' + (selectedFile ? 'has-file' : '')}>

@@ -3,6 +3,7 @@ import { Activity, ArrowUpRight, Box, Check, ChevronDown, CircleHelp, Command, C
 const Scene = lazy(() => import('./components/Scene'))
 const FoundryStudio = lazy(() => import('./components/FoundryStudio'))
 import type { Asset, Job } from './types'
+import { findNewlyCompletedJob, snapshotJobStatuses } from './job-completion'
 import { isPromptValid } from './prompt'
 import { validateImageFile } from './image'
 import { filterAndSortAssets } from './asset-library'
@@ -32,6 +33,7 @@ export default function App() {
   const [health, setHealth] = useState<'checking'|'online'|'offline'>('checking')
   const [providerReady, setProviderReady] = useState(false)
   const [storageMode, setStorageMode] = useState('local')
+  const seenJobStatusesRef = useRef<Record<string, Job['status']>>({})
 
   async function refresh() {
     try {
@@ -42,9 +44,10 @@ export default function App() {
       setProviderReady(Boolean(provider.gpu_space_configured))
       setStorageMode(provider.asset_storage ?? 'local')
       const nextJobs: Job[] = (await j.json()).items ?? []
+      const newlyCompleted = findNewlyCompletedJob(nextJobs, seenJobStatusesRef.current)
+      seenJobStatusesRef.current = snapshotJobStatuses(nextJobs)
       setJobs(nextJobs)
-      const latestCompleted = nextJobs.find(job => job.status === 'succeeded' && job.asset_id)
-      if (latestCompleted?.asset_id) setSelectedAssetId(latestCompleted.asset_id)
+      if (newlyCompleted?.asset_id) setSelectedAssetId(newlyCompleted.asset_id)
       const nextAssets: Asset[] = (await a.json()).items ?? []
       setAssets(nextAssets)
       setSelectedAssetId(current => current ?? nextAssets[0]?.id ?? null)
