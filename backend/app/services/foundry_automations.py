@@ -122,6 +122,10 @@ def _connection():
     con = _connect()
     try:
         yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
     finally:
         con.close()
 
