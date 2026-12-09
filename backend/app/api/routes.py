@@ -586,18 +586,19 @@ def complete_foundry_run(
 ):
     _require_foundry_worker_token(worker_token)
     try:
-        artifact_uri = payload.artifact_uri
-        if payload.artifact_uri and not payload.artifact_id:
-            raise HTTPException(status_code=422, detail="A verified artifact_id is required when completing a run with an artifact URI")
-        if payload.artifact_id:
-            artifact = foundry_artifacts_service.get_verified_artifact(run_id, payload.artifact_id)
-            if artifact is None:
-                raise HTTPException(status_code=409, detail="Run artifact must be uploaded and SHA-256 verified before completion")
-            if artifact["worker_id"] != payload.worker_id:
-                raise HTTPException(status_code=403, detail="Artifact belongs to another worker")
-            if artifact_uri and artifact_uri != artifact["uri"]:
-                raise HTTPException(status_code=422, detail="artifact_uri does not match the verified artifact record")
-            artifact_uri = artifact["uri"]
+        if not payload.artifact_id:
+            raise HTTPException(status_code=422, detail="Successful experiment completion requires a verified model artifact")
+        run_context = foundry_runs_service.get_leased_run(
+            run_id, payload.worker_id, payload.lease_token
+        )
+        artifact = foundry_artifacts_service.verify_upload(
+            run_context["project_id"], run_id, payload.artifact_id, payload.worker_id
+        )
+        if artifact["status"] != "verified":
+            raise HTTPException(status_code=409, detail="Run artifact must be verified before completion")
+        if payload.artifact_uri and payload.artifact_uri != artifact["uri"]:
+            raise HTTPException(status_code=422, detail="artifact_uri does not match the verified artifact record")
+        artifact_uri = artifact["uri"]
         completed = foundry_runs_service.complete_run(
             run_id, payload.worker_id, payload.metrics, artifact_uri,
             lease_token=payload.lease_token,
@@ -614,6 +615,10 @@ def complete_foundry_run(
                 "Experiment completed but its automation event could not be queued"
             )
         return completed
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PermissionError as exc:
