@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import './FoundryStudio.css'
 import FoundryAuthGate from './FoundryAuthGate'
+import FoundryAutomationStudio from './FoundryAutomationStudio'
 import { authenticatedFetch } from '../lib/auth'
 
 type Project = { id: string; name: string; description?: string }
@@ -696,6 +697,8 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
           </div>
         )}
       </section>
+
+      <FoundryAutomationStudio apiBase={apiBase} projectId={projectId} />
     </div>
   )
 }
