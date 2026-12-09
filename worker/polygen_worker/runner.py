@@ -161,15 +161,19 @@ def run_worker(
 ):
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
     last_schedule_tick = None
-    supported_frameworks = ["scikit-learn"]
-    supported_tasks = ["classification", "regression"]
+    supported_capabilities = [
+        {"framework": "scikit-learn", "task_type": "classification"},
+        {"framework": "scikit-learn", "task_type": "regression"},
+    ]
     if find_spec("torch") is not None and find_spec("transformers") is not None:
-        supported_frameworks.append("transformers")
-        supported_tasks.append("text-classification")
+        supported_capabilities.append({
+            "framework": "transformers",
+            "task_type": "text-classification",
+        })
     with PolyGenClient(api_base, worker_token, worker_id) as client:
         LOGGER.info(
-            "PolyGen worker %s started (frameworks=%s tasks=%s + allowlisted automations)",
-            worker_id, supported_frameworks, supported_tasks,
+            "PolyGen worker %s started (capabilities=%s + allowlisted automations)",
+            worker_id, supported_capabilities,
         )
         while True:
             try:
@@ -200,8 +204,7 @@ def run_worker(
 
                 run = client.claim_next_run(
                     lease_seconds=lease_seconds,
-                    frameworks=supported_frameworks,
-                    task_types=supported_tasks,
+                    capabilities=supported_capabilities,
                 )
                 if run is None:
                     if once:
