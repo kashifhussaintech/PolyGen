@@ -16,6 +16,34 @@ from .trainer import train_tabular
 LOGGER = logging.getLogger("polygen.worker")
 
 
+def get_supported_capabilities():
+    capabilities = [
+        {"framework": "scikit-learn", "task_type": "classification"},
+        {"framework": "scikit-learn", "task_type": "regression"},
+    ]
+    if find_spec("torch") is None or find_spec("transformers") is None:
+        return capabilities
+
+    capabilities.append({
+        "framework": "transformers",
+        "task_type": "text-classification",
+    })
+    optional_modules = ("peft", "bitsandbytes", "accelerate")
+    if not all(find_spec(name) is not None for name in optional_modules):
+        return capabilities
+
+    try:
+        import torch
+        if torch.cuda.is_available():
+            capabilities.append({
+                "framework": "transformers",
+                "task_type": "text-generation",
+            })
+    except Exception as exc:
+        LOGGER.warning("QLoRA capability disabled: CUDA runtime check failed (%s)", type(exc).__name__)
+    return capabilities
+
+
 class LeaseKeeper:
     def __init__(self, client: PolyGenClient, run_id: str, lease_token: str, lease_seconds: int):
         self.client = client
@@ -165,24 +193,7 @@ def run_worker(
 ):
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
     last_schedule_tick = None
-    supported_capabilities = [
-        {"framework": "scikit-learn", "task_type": "classification"},
-        {"framework": "scikit-learn", "task_type": "regression"},
-    ]
-    if find_spec("torch") is not None and find_spec("transformers") is not None:
-        supported_capabilities.append({
-            "framework": "transformers",
-            "task_type": "text-classification",
-        })
-        if (
-            find_spec("peft") is not None
-            and find_spec("bitsandbytes") is not None
-            and find_spec("accelerate") is not None
-        ):
-            supported_capabilities.append({
-                "framework": "transformers",
-                "task_type": "text-generation",
-            })
+    supported_capabilities = get_supported_capabilities()
     with PolyGenClient(api_base, worker_token, worker_id) as client:
         LOGGER.info(
             "PolyGen worker %s started (capabilities=%s + allowlisted automations)",
