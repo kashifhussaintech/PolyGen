@@ -1,12 +1,12 @@
-import sqlite3
 import uuid
 from datetime import datetime, timedelta, timezone
+
 from app.core.config import DATABASE_PATH
+from app.core.sqlite import connect_database
+
 
 def _connect():
-    con = sqlite3.connect(DATABASE_PATH, timeout=30)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
+    con = connect_database(DATABASE_PATH)
     con.execute("""CREATE TABLE IF NOT EXISTS jobs (
         id TEXT PRIMARY KEY, prompt TEXT NOT NULL, status TEXT NOT NULL,
         provider TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
@@ -30,6 +30,7 @@ def _connect():
     con.commit()
     return con
 
+
 def create_job(
     prompt: str,
     provider: str,
@@ -52,6 +53,7 @@ def create_job(
                     tuple(job[k] for k in columns))
     return job
 
+
 def update_job(job_id: str, **fields):
     allowed = {"status", "message", "asset_id", "error"}
     updates = {k:v for k,v in fields.items() if k in allowed}
@@ -62,10 +64,12 @@ def update_job(job_id: str, **fields):
         con.execute(f"UPDATE jobs SET {sql} WHERE id=?", (*updates.values(), job_id))
     return get_job(job_id)
 
+
 def get_job(job_id: str):
     with _connect() as con:
         row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     return dict(row) if row else None
+
 
 def _expire_stale_queued_jobs():
     now = datetime.now(timezone.utc)
