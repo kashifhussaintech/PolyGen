@@ -174,7 +174,7 @@ def _validate_lease_seconds(lease_seconds):
         raise ValueError(f"Lease duration must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS} seconds")
 
 
-def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS):
+def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=None, task_types=None):
     worker_id = (worker_id or "").strip()
     if not worker_id or len(worker_id) > MAX_WORKER_ID_LENGTH:
         raise ValueError("Worker ID is required and must be at most 120 characters")
@@ -187,9 +187,26 @@ def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS):
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute(
-            "SELECT id FROM foundry_experiment_runs WHERE status='queued' ORDER BY created_at, id LIMIT 1"
-        ).fetchone()
+        clauses = ["r.status='queued'"]
+        values = []
+        for column, supported in (("m.framework", frameworks), ("m.task_type", task_types)):
+            if supported is not None:
+                if not isinstance(supported, (list, tuple)) or len(supported) > 20:
+                    raise ValueError("Worker capabilities must be lists of at most 20 values")
+                normalized = [str(item).strip() for item in supported]
+                if any(not item or len(item) > 80 for item in normalized):
+                    raise ValueError("Worker capability values must contain 1 to 80 characters")
+                if not normalized:
+                    return None
+                clauses.append(column + " IN (" + ",".join("?" for _ in normalized) + ")")
+                values.extend(normalized)
+        query = (
+            "SELECT r.id FROM foundry_experiment_runs r "
+            "JOIN foundry_models m ON m.id=r.model_id "
+            "WHERE " + " AND ".join(clauses) +
+            " ORDER BY r.created_at, r.id LIMIT 1"
+        )
+        row = con.execute(query, values).fetchone()
         if row is None:
             con.commit()
             return None
