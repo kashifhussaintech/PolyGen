@@ -28,6 +28,9 @@ def add_member(project_id: str, payload: ProjectMemberRequest, user=Depends(get_
     target = auth_service.get_user_by_email(payload.email)
     if target is None or target.get("status") != "active":
         raise HTTPException(status_code=404, detail="An active account with this email was not found")
+    target_role = tenancy.get_project_role(project_id, target["id"])
+    if target_role == "owner" and actor_role != "owner":
+        raise HTTPException(status_code=403, detail="Only a project owner can change another owner's role")
     try:
         return tenancy.grant_project_role(project_id, target["id"], payload.role)
     except (LookupError, ValueError) as exc:
