@@ -75,6 +75,8 @@ def test_worker_claim_is_atomic_and_run_can_only_be_claimed_once(run_context):
     _, model = run_context
     run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
     claimed = foundry_runs.claim_next_run("worker-a")
+    assert claimed["lease_token"]
+    assert "lease_token" not in foundry_runs.get_run(run["id"])
     assert claimed["id"] == run["id"]
     assert claimed["status"] == "running"
     assert claimed["worker_id"] == "worker-a"
@@ -85,11 +87,14 @@ def test_worker_claim_is_atomic_and_run_can_only_be_claimed_once(run_context):
 def test_only_owning_worker_can_complete_run(run_context):
     _, model = run_context
     run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
-    foundry_runs.claim_next_run("worker-a")
+    claim = foundry_runs.claim_next_run("worker-a")
     with pytest.raises(PermissionError):
-        foundry_runs.complete_run(run["id"], "worker-b", {"accuracy": 0.9})
+        foundry_runs.complete_run(run["id"], "worker-b", {"accuracy": 0.9}, lease_token=claim["lease_token"])
+    with pytest.raises(PermissionError, match="lease token"):
+        foundry_runs.complete_run(run["id"], "worker-a", {"accuracy": 0.9})
     completed = foundry_runs.complete_run(
-        run["id"], "worker-a", {"accuracy": 0.9}, "r2://models/model-1"
+        run["id"], "worker-a", {"accuracy": 0.9}, "r2://models/model-1",
+        lease_token=claim["lease_token"],
     )
     assert completed["status"] == "succeeded"
     assert completed["metrics"] == {"accuracy": 0.9}
@@ -100,32 +105,36 @@ def test_only_owning_worker_can_complete_run(run_context):
 def test_metrics_must_be_finite_numeric_values(run_context):
     _, model = run_context
     run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
-    foundry_runs.claim_next_run("worker-a")
+    claim = foundry_runs.claim_next_run("worker-a")
     with pytest.raises(ValueError, match="numeric"):
-        foundry_runs.complete_run(run["id"], "worker-a", {"label": "great"})
+        foundry_runs.complete_run(run["id"], "worker-a", {"label": "great"}, lease_token=claim["lease_token"])
     with pytest.raises(ValueError, match="finite"):
-        foundry_runs.complete_run(run["id"], "worker-a", {"loss": float("nan")})
+        foundry_runs.complete_run(run["id"], "worker-a", {"loss": float("nan")}, lease_token=claim["lease_token"])
 
 
 def test_worker_failure_is_recorded_and_bounded(run_context):
     _, model = run_context
     run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
-    foundry_runs.claim_next_run("worker-a")
-    failed = foundry_runs.fail_run(run["id"], "worker-a", "provider unavailable")
+    claim = foundry_runs.claim_next_run("worker-a")
+    failed = foundry_runs.fail_run(run["id"], "worker-a", "provider unavailable", lease_token=claim["lease_token"])
     assert failed["status"] == "failed"
     assert failed["error"] == "provider unavailable"
     assert failed["finished_at"]
 
 
-def test_only_queued_runs_can_be_cancelled(run_context):
+def test_queued_cancel_and_running_cooperative_cancel(run_context):
     _, model = run_context
     queued = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
     cancelled = foundry_runs.cancel_run(queued["id"])
     assert cancelled["status"] == "cancelled"
     running = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
-    foundry_runs.claim_next_run("worker-a")
-    with pytest.raises(ValueError, match="Only queued"):
-        foundry_runs.cancel_run(running["id"])
+    claim = foundry_runs.claim_next_run("worker-a")
+    requested = foundry_runs.cancel_run(running["id"])
+    assert requested["status"] == "running"
+    assert requested["cancel_requested"] is True
+    assert foundry_runs.is_cancel_requested(running["id"], "worker-a", claim["lease_token"]) is True
+    acknowledged = foundry_runs.acknowledge_cancel(running["id"], "worker-a", claim["lease_token"])
+    assert acknowledged["status"] == "cancelled"
 
 
 def test_run_listing_filters_and_validates_limits(run_context):
@@ -139,3 +148,89 @@ def test_run_listing_filters_and_validates_limits(run_context):
         foundry_runs.list_runs(status="unknown")
     with pytest.raises(ValueError, match="limit"):
         foundry_runs.list_runs(limit=0)
+
+
+def test_worker_heartbeat_rejects_wrong_and_expired_lease(run_context):
+    _, model = run_context
+    run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
+    claim = foundry_runs.claim_next_run("worker-a", lease_seconds=30)
+    with pytest.raises(PermissionError, match="lease token"):
+        foundry_runs.heartbeat_run(run["id"], "worker-a", "wrong-lease-token")
+    heartbeat = foundry_runs.heartbeat_run(run["id"], "worker-a", claim["lease_token"], lease_seconds=60)
+    assert heartbeat["heartbeat_at"]
+    assert heartbeat["lease_expires_at"] > claim["lease_expires_at"]
+
+    with foundry_runs._connect() as con:
+        con.execute(
+            "UPDATE foundry_experiment_runs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", run["id"]),
+        )
+    with pytest.raises(PermissionError, match="expired"):
+        foundry_runs.heartbeat_run(run["id"], "worker-a", claim["lease_token"])
+
+
+def test_expired_worker_lease_is_requeued_then_failed_after_max_attempts(run_context):
+    _, model = run_context
+    run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
+    first = foundry_runs.claim_next_run("worker-a")
+    with foundry_runs._connect() as con:
+        con.execute(
+            "UPDATE foundry_experiment_runs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", run["id"]),
+        )
+    assert foundry_runs.recover_expired_runs() == {"requeued": 1, "failed": 0}
+    assert foundry_runs.get_run(run["id"])["status"] == "queued"
+
+    second = foundry_runs.claim_next_run("worker-b")
+    assert second["attempt"] == 2
+    with foundry_runs._connect() as con:
+        con.execute(
+            "UPDATE foundry_experiment_runs SET lease_expires_at=? WHERE id=?",
+            ("2000-01-01T00:00:00+00:00", run["id"]),
+        )
+    assert foundry_runs.recover_expired_runs(max_attempts=2) == {"requeued": 0, "failed": 1}
+    assert foundry_runs.get_run(run["id"])["status"] == "failed"
+    with pytest.raises(PermissionError):
+        foundry_runs.heartbeat_run(run["id"], "worker-a", first["lease_token"])
+
+
+def test_worker_lease_duration_is_bounded(run_context):
+    _, model = run_context
+    with pytest.raises(ValueError, match="between"):
+        foundry_runs.claim_next_run("worker-a", lease_seconds=10)
+
+
+
+def test_worker_capability_pairs_do_not_form_cross_product(run_context):
+    project, sklearn_model = run_context
+    transformer_model = foundry.create_model(
+        name="Text classifier",
+        task_type="text-classification",
+        framework="transformers",
+        project_id=project["id"],
+        base_model="distilbert-base-uncased",
+        configuration={"text_column": "text", "target_column": "label"},
+    )
+    transformer_run = foundry_runs.create_run(
+        model_id=transformer_model["id"], dataset_id="dataset-1"
+    )
+    sklearn_run = foundry_runs.create_run(
+        model_id=sklearn_model["id"], dataset_id="dataset-1"
+    )
+
+    sklearn_claim = foundry_runs.claim_next_run(
+        "sklearn-worker",
+        capabilities=[
+            {"framework": "scikit-learn", "task_type": "classification"},
+            {"framework": "scikit-learn", "task_type": "regression"},
+        ],
+    )
+    assert sklearn_claim["id"] == sklearn_run["id"]
+
+    transformer_claim = foundry_runs.claim_next_run(
+        "transformer-worker",
+        capabilities=[
+            {"framework": "transformers", "task_type": "text-classification"},
+        ],
+    )
+    assert transformer_claim["id"] == transformer_run["id"]

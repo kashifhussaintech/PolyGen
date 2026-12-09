@@ -1,0 +1,90 @@
+services:
+  tabular-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_TRANSFORMERS: "false"
+    image: polygen-worker:local
+    container_name: polygen-tabular-worker
+    restart: unless-stopped
+    init: true
+    environment:
+      POLYGEN_API_BASE_URL: ${POLYGEN_API_BASE_URL:?Set POLYGEN_API_BASE_URL to the deployed API /api URL}
+      POLYGEN_WORKER_TOKEN: ${POLYGEN_WORKER_TOKEN:?Set POLYGEN_WORKER_TOKEN to the backend worker secret}
+      POLYGEN_WORKER_ID: ${POLYGEN_WORKER_ID:-tabular-worker-01}
+      POLYGEN_WORKER_LEASE_SECONDS: ${POLYGEN_WORKER_LEASE_SECONDS:-120}
+      POLYGEN_WORKER_POLL_SECONDS: ${POLYGEN_WORKER_POLL_SECONDS:-5}
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 6g
+    cpus: 4
+
+  transformers-worker:
+    profiles: ["gpu"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_TRANSFORMERS: "true"
+    image: polygen-worker-transformers:local
+    container_name: polygen-transformers-worker
+    restart: unless-stopped
+    init: true
+    environment:
+      POLYGEN_API_BASE_URL: ${POLYGEN_API_BASE_URL:?Set POLYGEN_API_BASE_URL to the deployed API /api URL}
+      POLYGEN_WORKER_TOKEN: ${POLYGEN_WORKER_TOKEN:?Set POLYGEN_WORKER_TOKEN to the backend worker secret}
+      POLYGEN_WORKER_ID: ${POLYGEN_TRANSFORMERS_WORKER_ID:-transformers-worker-01}
+      POLYGEN_WORKER_LEASE_SECONDS: ${POLYGEN_WORKER_LEASE_SECONDS:-300}
+      POLYGEN_WORKER_POLL_SECONDS: ${POLYGEN_WORKER_POLL_SECONDS:-5}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /tmp/huggingface
+      TRANSFORMERS_CACHE: /tmp/huggingface/transformers
+    gpus: all
+    read_only: true
+    tmpfs:
+      - /tmp:size=8g,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 24g
+    cpus: 8
+
+
+  qlora-worker:
+    profiles: ["qlora"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_LLM: "true"
+    image: polygen-worker-qlora:local
+    container_name: polygen-qlora-worker
+    restart: unless-stopped
+    init: true
+    environment:
+      POLYGEN_API_BASE_URL: ${POLYGEN_API_BASE_URL:?Set POLYGEN_API_BASE_URL to the deployed API /api URL}
+      POLYGEN_WORKER_TOKEN: ${POLYGEN_WORKER_TOKEN:?Set POLYGEN_WORKER_TOKEN to the backend worker secret}
+      POLYGEN_WORKER_ID: ${POLYGEN_QLORA_WORKER_ID:-qlora-worker-01}
+      POLYGEN_WORKER_LEASE_SECONDS: ${POLYGEN_WORKER_LEASE_SECONDS:-300}
+      POLYGEN_WORKER_POLL_SECONDS: ${POLYGEN_WORKER_POLL_SECONDS:-5}
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /tmp/huggingface
+      TRANSFORMERS_CACHE: /tmp/huggingface/transformers
+      TOKENIZERS_PARALLELISM: "false"
+    gpus: all
+    read_only: true
+    tmpfs:
+      - /tmp:size=8g,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 24g
+    cpus: 8

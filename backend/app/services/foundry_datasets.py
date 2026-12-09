@@ -50,6 +50,7 @@ def _connect():
             size_bytes INTEGER NOT NULL,
             row_count INTEGER NOT NULL,
             column_count INTEGER NOT NULL,
+            sha256 TEXT,
             schema_json TEXT NOT NULL,
             validation_json TEXT NOT NULL,
             status TEXT NOT NULL,
@@ -61,6 +62,9 @@ def _connect():
             ON foundry_datasets(model_id, created_at);
         """
     )
+    existing_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_datasets)")}
+    if "sha256" not in existing_columns:
+        con.execute("ALTER TABLE foundry_datasets ADD COLUMN sha256 TEXT")
     return con
 
 
@@ -243,9 +247,30 @@ def _decode(row):
         return None
     item = dict(row)
     item["schema"] = json.loads(item.pop("schema_json"))
+    item["columns"] = item["schema"].get("columns", [])
     item["validation"] = json.loads(item.pop("validation_json"))
+    item["sha256"] = item.get("sha256") or None
     item.pop("storage_filename", None)
     return item
+
+
+def _ensure_dataset_sha256(dataset_id, storage_filename):
+    storage_dir = Path(DATASET_STORAGE_DIR).resolve()
+    path = (storage_dir / storage_filename).resolve()
+    if path.parent != storage_dir or not path.is_file():
+        raise FileNotFoundError("Stored dataset file is unavailable")
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    value = digest.hexdigest()
+    with _connect() as con:
+        con.execute(
+            "UPDATE foundry_datasets SET sha256=? WHERE id=? AND (sha256 IS NULL OR sha256='')",
+            (value, dataset_id),
+        )
+        row = con.execute("SELECT sha256 FROM foundry_datasets WHERE id=?", (dataset_id,)).fetchone()
+    return row["sha256"] if row and row["sha256"] else value
 
 
 def register_dataset(project_id, filename, content, model_id=None):
@@ -272,6 +297,7 @@ def register_dataset(project_id, filename, content, model_id=None):
     records, schema, validation, status = _parse_dataset(content, extension)
     dataset_id = str(uuid.uuid4())
     storage_filename = f"{dataset_id}{extension}"
+    dataset_sha256 = hashlib.sha256(content).hexdigest()
     storage_dir = Path(DATASET_STORAGE_DIR).resolve()
     storage_dir.mkdir(parents=True, exist_ok=True)
     destination = (storage_dir / storage_filename).resolve()
@@ -285,13 +311,13 @@ def register_dataset(project_id, filename, content, model_id=None):
                 """
                 INSERT INTO foundry_datasets (
                     id, project_id, model_id, original_filename, storage_filename,
-                    format, size_bytes, row_count, column_count, schema_json,
+                    format, size_bytes, sha256, row_count, column_count, schema_json,
                     validation_json, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     dataset_id, project_id, model_id, original_filename, storage_filename,
-                    extension[1:], len(content), len(records), schema["column_count"],
+                    extension[1:], len(content), dataset_sha256, len(records), schema["column_count"],
                     json.dumps(schema, ensure_ascii=False, separators=(",", ":")),
                     json.dumps(validation, ensure_ascii=False, separators=(",", ":")),
                     status, _now(),
@@ -323,7 +349,29 @@ def list_datasets(project_id=None):
 def get_dataset(dataset_id):
     with _connect() as con:
         row = con.execute("SELECT * FROM foundry_datasets WHERE id=?", (dataset_id,)).fetchone()
-    return _decode(row)
+    item = _decode(row)
+    if item is not None and not item.get("sha256"):
+        item["sha256"] = _ensure_dataset_sha256(dataset_id, row["storage_filename"])
+    return item
+
+
+def get_dataset_file(dataset_id):
+    """Return a validated path and safe metadata for worker dataset transfer."""
+    with _connect() as con:
+        row = con.execute(
+            "SELECT id, project_id, original_filename, storage_filename, format, size_bytes, sha256, row_count, status FROM foundry_datasets WHERE id=?",
+            (dataset_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    metadata = dict(row)
+    storage_dir = Path(DATASET_STORAGE_DIR).resolve()
+    path = (storage_dir / metadata["storage_filename"]).resolve()
+    if path.parent != storage_dir or not path.is_file():
+        raise FileNotFoundError("Stored dataset file is unavailable")
+    if not metadata.get("sha256"):
+        metadata["sha256"] = _ensure_dataset_sha256(dataset_id, metadata["storage_filename"])
+    return path, metadata
 
 
 def get_dataset_preview(dataset_id, limit=DEFAULT_PREVIEW_ROWS):

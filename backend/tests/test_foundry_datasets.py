@@ -1,8 +1,15 @@
+import hashlib
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
+import app.api.routes as api_routes
 import app.services.foundry as foundry
 import app.services.foundry_datasets as datasets
+import app.services.foundry_runs as foundry_runs
+import app.services.auth as auth
+import app.services.tenancy as tenancy
 from app.main import app
 
 
@@ -12,9 +19,19 @@ def foundry_client(tmp_path, monkeypatch):
     storage = tmp_path / "datasets"
     monkeypatch.setattr(foundry, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATABASE_PATH", database)
+    monkeypatch.setattr(foundry_runs, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATASET_STORAGE_DIR", storage)
+    monkeypatch.setattr(auth, "DATABASE_PATH", database)
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "dataset-test-auth-secret-" + "x" * 32)
+    monkeypatch.setattr(tenancy, "DATABASE_PATH", database)
     project = foundry.create_project("Dataset test workspace")
-    return TestClient(app), project, storage
+    tokens = auth.register_user(
+        "dataset-owner@example.test", "Dataset-owner-password-123!", "Dataset Owner"
+    )
+    tenancy.grant_project_role(project["id"], tokens["user"]["id"], "owner")
+    client = TestClient(app)
+    client.headers.update({"Authorization": "Bearer " + tokens["access_token"]})
+    return client, project, storage
 
 
 def test_csv_upload_persists_schema_validation_and_preview(foundry_client):
@@ -32,6 +49,12 @@ def test_csv_upload_persists_schema_validation_and_preview(foundry_client):
     assert dataset["validation"]["missing_value_count"] == 1
     assert dataset["status"] == "needs_review"
     assert len(dataset["preview"]) == 2
+    content = b"text,label\nhello,1\n,0\n"
+    assert dataset["sha256"] == hashlib.sha256(content).hexdigest()
+    assert [column["name"] for column in dataset["columns"]] == ["text", "label"]
+    transfer_path, transfer_metadata = datasets.get_dataset_file(dataset["id"])
+    assert transfer_path.read_bytes() == content
+    assert transfer_metadata["sha256"] == hashlib.sha256(content).hexdigest()
     assert list(storage.glob("*.csv"))
 
     listed = client.get("/api/foundry/datasets", params={"project_id": project["id"]})
@@ -81,7 +104,7 @@ def test_upload_rejects_malformed_jsonl_without_persisting(foundry_client):
     )
     assert response.status_code == 422
     assert "line 2" in response.json()["detail"]
-    assert client.get("/api/foundry/datasets").json()["items"] == []
+    assert client.get("/api/foundry/datasets", params={"project_id": project["id"]}).json()["items"] == []
 
 
 def test_upload_requires_existing_project(foundry_client):
@@ -136,3 +159,74 @@ def test_preview_limit_is_bounded(foundry_client):
         params={"limit": 101},
     )
     assert response.status_code == 422
+
+
+def test_legacy_dataset_hash_is_backfilled_from_stored_file(foundry_client):
+    client, project, _ = foundry_client
+    content = b"text,label\nhello,1\nworld,0\n"
+    uploaded = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("legacy.csv", content, "text/csv")},
+    )
+    assert uploaded.status_code == 201
+    dataset_id = uploaded.json()["id"]
+    with sqlite3.connect(datasets.DATABASE_PATH) as con:
+        con.execute("UPDATE foundry_datasets SET sha256=NULL WHERE id=?", (dataset_id,))
+
+    dataset = datasets.get_dataset(dataset_id)
+    expected = hashlib.sha256(content).hexdigest()
+    assert dataset["sha256"] == expected
+    with sqlite3.connect(datasets.DATABASE_PATH) as con:
+        stored = con.execute(
+            "SELECT sha256 FROM foundry_datasets WHERE id=?", (dataset_id,)
+        ).fetchone()[0]
+    assert stored == expected
+
+
+def test_worker_context_and_download_include_dataset_hash_and_columns(foundry_client, monkeypatch):
+    client, project, _ = foundry_client
+    content = b"text,label\nhello,yes\nworld,no\n"
+    uploaded = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("training.csv", content, "text/csv")},
+    )
+    assert uploaded.status_code == 201
+    dataset = uploaded.json()
+    model = foundry.create_model(
+        name="Worker transfer model",
+        task_type="text-generation",
+        framework="transformers",
+        project_id=project["id"],
+        base_model="Qwen/Qwen2.5-1.5B",
+    )
+    run = foundry_runs.create_run(model_id=model["id"], dataset_id=dataset["id"])
+    claim = foundry_runs.claim_next_run("dataset-transfer-worker")
+    assert claim["id"] == run["id"]
+
+    worker_secret = "dataset-transfer-worker-secret-1234567890"
+    monkeypatch.setattr(api_routes, "FOUNDRY_WORKER_TOKEN", worker_secret)
+    headers = {
+        "X-PolyGen-Worker-Token": worker_secret,
+        "X-PolyGen-Lease-Token": claim["lease_token"],
+    }
+    params = {"worker_id": "dataset-transfer-worker"}
+    context = client.get(
+        f"/api/foundry/workers/runs/{run['id']}/context",
+        params=params,
+        headers=headers,
+    )
+    assert context.status_code == 200
+    expected_hash = hashlib.sha256(content).hexdigest()
+    assert context.json()["dataset"]["sha256"] == expected_hash
+    assert [column["name"] for column in context.json()["dataset"]["columns"]] == ["text", "label"]
+
+    download = client.get(
+        f"/api/foundry/workers/runs/{run['id']}/dataset",
+        params=params,
+        headers=headers,
+    )
+    assert download.status_code == 200
+    assert download.content == content
+    assert download.headers["x-polygen-dataset-sha256"] == expected_hash

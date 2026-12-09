@@ -68,10 +68,25 @@ def _connect():
             configuration TEXT NOT NULL,
             notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
+            artifact_id TEXT,
+            artifact_uri TEXT,
+            source_run_id TEXT,
+            metrics_json TEXT,
             UNIQUE(model_id, version),
             FOREIGN KEY(model_id) REFERENCES foundry_models(id)
         );
     """)
+    version_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_model_versions)").fetchall()}
+    version_migrations = {
+        "artifact_id": "TEXT",
+        "artifact_uri": "TEXT",
+        "source_run_id": "TEXT",
+        "metrics_json": "TEXT",
+    }
+    for column, definition in version_migrations.items():
+        if column not in version_columns:
+            con.execute(f"ALTER TABLE foundry_model_versions ADD COLUMN {column} {definition}")
+    con.execute("CREATE INDEX IF NOT EXISTS idx_foundry_versions_source_run ON foundry_model_versions(source_run_id)")
     return con
 
 
@@ -84,6 +99,12 @@ def _decode(row):
             item["configuration"] = json.loads(item["configuration"])
         except (TypeError, json.JSONDecodeError):
             item["configuration"] = {}
+    if "metrics_json" in item:
+        raw_metrics = item.pop("metrics_json")
+        try:
+            item["metrics"] = json.loads(raw_metrics) if raw_metrics else None
+        except (TypeError, json.JSONDecodeError):
+            item["metrics"] = None
     return item
 
 
@@ -195,21 +216,54 @@ def update_model(model_id, *, lifecycle_status=None, configuration=None, descrip
     return get_model(model_id)
 
 
-def create_model_version(model_id, notes=""):
-    if len(notes) > 2000:
-        raise ValueError("Version notes exceed 2000 characters")
+def create_model_version(model_id, notes="", *, artifact_id=None, artifact_uri=None, source_run_id=None, metrics=None):
+    if not isinstance(notes, str) or len(notes) > 2000:
+        raise ValueError("Version notes must be at most 2000 characters")
     model = get_model(model_id)
     if not model:
         return None
+    artifact_values = (artifact_id, artifact_uri, source_run_id)
+    if any(value is not None for value in artifact_values) and not all(
+        isinstance(value, str) and value.strip() for value in artifact_values
+    ):
+        raise ValueError("Artifact ID, URI and source run ID must be provided together")
+    if metrics is not None:
+        if not isinstance(metrics, dict):
+            raise ValueError("Version metrics must be an object")
+        try:
+            metrics_json = json.dumps(metrics, separators=(",", ":"), sort_keys=True, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Version metrics must contain finite JSON values") from exc
+        if len(metrics_json.encode("utf-8")) > 50_000:
+            raise ValueError("Version metrics exceed 50 KB")
+    else:
+        metrics_json = None
     with _connect() as con:
+        if source_run_id:
+            existing = con.execute(
+                "SELECT * FROM foundry_model_versions WHERE source_run_id=?",
+                (source_run_id,),
+            ).fetchone()
+            if existing is not None:
+                if existing["model_id"] != model_id or existing["artifact_id"] != artifact_id:
+                    raise ValueError("Source run was already promoted to a different model version")
+                return _decode(existing)
         row = con.execute("SELECT COALESCE(MAX(version),0) AS latest FROM foundry_model_versions WHERE model_id=?", (model_id,)).fetchone()
         version = int(row["latest"]) + 1
         version_id = str(uuid.uuid4())
         con.execute(
-            "INSERT INTO foundry_model_versions (id,model_id,version,configuration,notes,created_at) VALUES (?,?,?,?,?,?)",
-            (version_id, model_id, version, json.dumps(model["configuration"], separators=(",", ":"), sort_keys=True), notes.strip(), _now()),
+            """INSERT INTO foundry_model_versions(
+                id,model_id,version,configuration,notes,created_at,
+                artifact_id,artifact_uri,source_run_id,metrics_json
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (
+                version_id, model_id, version,
+                json.dumps(model["configuration"], separators=(",", ":"), sort_keys=True),
+                notes.strip(), _now(), artifact_id, artifact_uri, source_run_id, metrics_json,
+            ),
         )
-    return {"id": version_id, "model_id": model_id, "version": version, "configuration": model["configuration"], "notes": notes.strip()}
+        created = con.execute("SELECT * FROM foundry_model_versions WHERE id=?", (version_id,)).fetchone()
+    return _decode(created)
 
 
 def list_model_versions(model_id):

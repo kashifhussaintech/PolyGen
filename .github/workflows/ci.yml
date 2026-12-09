@@ -2,6 +2,7 @@ name: PolyGen CI
 permissions:
   contents: read
 on:
+  workflow_dispatch:
   push:
     branches: [main, master]
   pull_request:
@@ -34,3 +35,27 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+        working-directory: worker
+      - run: python -m pytest -q
+        working-directory: worker
+      - run: docker build --build-arg INSTALL_TRANSFORMERS=false -t polygen-worker:ci .
+        working-directory: worker
+      - run: docker build -t polygen-api:ci .
+        working-directory: backend
+      - run: cp .env.example .env
+      - run: docker compose config --quiet
+        env:
+          POLYGEN_FOUNDRY_WORKER_TOKEN: ci-only-placeholder-token
+      - run: docker compose --profile qlora -f worker/compose.yaml config --quiet
+        env:
+          POLYGEN_API_BASE_URL: https://polygen.invalid/api
+          POLYGEN_WORKER_TOKEN: ci-only-placeholder-token

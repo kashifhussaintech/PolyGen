@@ -1,0 +1,61 @@
+.foundry-automation-panel{display:grid;gap:17px}
+.foundry-automation-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+.foundry-automation-heading h2{margin:5px 0 4px;color:#e9ebf5;font:650 19px 'Space Grotesk'}
+.foundry-automation-heading p{margin:0;color:#8792aa;font:10px/1.55 'DM Sans'}
+.foundry-automation-kicker{color:#a99aff;font:700 8px 'DM Mono';letter-spacing:1.4px}
+.foundry-automation-heading>button,.foundry-automation-actions button,.foundry-automation-selected-actions button{padding:8px 11px;border:1px solid #3a4259;border-radius:6px;background:#171e2d;color:#ccd3e5;font:600 9px 'DM Sans';cursor:pointer}
+.foundry-automation-heading>button:disabled,.foundry-automation-actions button:disabled,.foundry-automation-selected-actions button:disabled{opacity:.5;cursor:wait}
+.foundry-automation-prompt,.foundry-automation-draft{display:grid;gap:8px;padding:13px;border:1px solid #30384d;border-radius:9px;background:#111724}
+.foundry-automation-prompt>label{color:#d9deed;font:600 10px 'DM Sans'}
+.foundry-automation-prompt textarea,.foundry-automation-draft textarea{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #2d374c;border-radius:7px;outline:none;resize:vertical;background:#0a101b;color:#e7eafa;font:11px/1.55 'DM Sans'}
+.foundry-automation-prompt textarea:focus,.foundry-automation-draft textarea:focus{border-color:#8879e2}
+.foundry-automation-prompt-footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.foundry-automation-prompt-footer>span,.foundry-automation-draft>div:first-child span{color:#79859c;font:9px/1.5 'DM Sans'}
+.foundry-automation-prompt-footer button{padding:8px 13px;border:1px solid #8778dd;border-radius:6px;background:#6556c3;color:#fff;font:650 9px 'DM Sans';cursor:pointer}
+.foundry-automation-prompt-footer button:disabled{opacity:.5;cursor:wait}
+.foundry-automation-draft>div:first-child{display:grid;gap:4px}
+.foundry-automation-draft>div:first-child strong{color:#e4e7f2;font:650 10px 'DM Sans'}
+.foundry-automation-draft textarea{font:10px/1.55 'DM Mono',monospace;tab-size:2}
+.foundry-automation-actions{display:flex;justify-content:flex-end;gap:8px}
+.foundry-automation-actions button:last-child{border-color:#766ad0;background:#5f53b5;color:#fff}
+.foundry-automation-error,.foundry-automation-notice{padding:9px 11px;border-radius:6px;font:10px/1.5 'DM Sans'}
+.foundry-automation-error{border:1px solid #6c3a4c;background:#281923;color:#ffb8c8}
+.foundry-automation-notice{border:1px solid #375849;background:#14251f;color:#a7e2c1}
+.foundry-automation-content{display:grid;grid-template-columns:minmax(210px,.7fr) minmax(0,1.6fr);gap:12px;min-width:0}
+.foundry-automation-list,.foundry-automation-detail{min-width:0;padding:12px;border:1px solid #2c3449;border-radius:8px;background:#0e1420}
+.foundry-automation-list-title,.foundry-automation-history>div:first-child{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.foundry-automation-list-title strong,.foundry-automation-history>div:first-child strong{color:#dfe3f0;font:650 10px 'DM Sans'}
+.foundry-automation-list-title span,.foundry-automation-history>div:first-child span{color:#818ca4;font:9px 'DM Mono'}
+.foundry-automation-item{display:flex;align-items:center;gap:8px;margin-top:6px;padding:7px;border:1px solid transparent;border-radius:7px;background:#121b2a}
+.foundry-automation-item.active{border-color:#5a5194;background:#1a2034}
+.foundry-automation-select{display:grid;flex:1;gap:3px;min-width:0;padding:0;border:0;background:none;text-align:left;cursor:pointer}
+.foundry-automation-select strong{overflow:hidden;color:#cbd2e2;font:600 9px 'DM Sans';text-overflow:ellipsis;white-space:nowrap}
+.foundry-automation-select small{color:#7d89a2;font:8px 'DM Sans'}
+.foundry-automation-enabled{padding:3px 5px;border-radius:5px;font:700 7px 'DM Mono'}
+.foundry-automation-enabled.on{background:#1c4034;color:#8be0b5}
+.foundry-automation-enabled.off{background:#332d22;color:#d6bd86}
+.foundry-automation-empty{margin:10px 0;color:#79849b;font:9px/1.5 'DM Sans'}
+.foundry-automation-selected{display:grid;gap:10px;padding-bottom:13px;border-bottom:1px solid #283147}
+.foundry-automation-selected>div:first-child h3{margin:0;color:#e5e8f4;font:650 13px 'Space Grotesk'}
+.foundry-automation-selected>div:first-child p{margin:4px 0 0;color:#8c97ad;font:9px/1.5 'DM Sans'}
+.foundry-automation-selected-actions{display:flex;gap:7px}
+.foundry-automation-selected-actions button:first-child{border-color:#786bd4;background:#51469f;color:#fff}
+.foundry-automation-selected>small{color:#7c88a0;font:8px 'DM Mono';overflow-wrap:anywhere}
+.foundry-automation-steps{display:grid;gap:6px}
+.foundry-automation-steps>div{display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid #252e42;border-radius:6px;background:#0a111c}
+.foundry-automation-steps>div>span{display:grid;place-items:center;flex:0 0 18px;height:18px;border-radius:50%;background:#292546;color:#beb5ff;font:700 8px 'DM Mono'}
+.foundry-automation-steps strong{color:#bfc8db;font:600 9px 'DM Sans'}
+.foundry-automation-steps small{margin-left:auto;color:#74819b;font:8px 'DM Mono'}
+.foundry-automation-history{display:grid;gap:7px;padding-top:13px}
+.foundry-automation-run{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;padding:8px;border:1px solid #293247;border-radius:6px;background:#0b111c}
+.foundry-automation-run>div{display:grid;gap:3px}
+.foundry-automation-run>div strong{color:#cbd3e3;font:600 9px 'DM Sans'}
+.foundry-automation-run>div small,.foundry-automation-run>small{color:#7f8ba2;font:8px 'DM Sans'}
+.foundry-automation-run>small{grid-column:1/-1}
+.foundry-automation-run-error{color:#ff9eaf!important;overflow-wrap:anywhere}
+.foundry-automation-run-status{align-self:start;padding:3px 6px;border-radius:5px;background:#263044;color:#bec9df;font:700 7px 'DM Mono'}
+.foundry-automation-run-status.succeeded{background:#1b3d31;color:#88dfb2}
+.foundry-automation-run-status.failed{background:#45222e;color:#ffabbc}
+.foundry-automation-run-status.queued{background:#3c3524;color:#e6c881}
+.foundry-automation-boundary{margin:0;color:#7b879e;font:8px/1.55 'DM Sans'}
+@media(max-width:760px){.foundry-automation-content{grid-template-columns:1fr}.foundry-automation-prompt-footer{align-items:flex-start;flex-direction:column}.foundry-automation-heading{align-items:flex-start}.foundry-automation-run{grid-template-columns:minmax(0,1fr) auto}}

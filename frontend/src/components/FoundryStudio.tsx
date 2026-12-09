@@ -13,9 +13,12 @@ import {
   Upload,
 } from 'lucide-react'
 import './FoundryStudio.css'
+import FoundryAuthGate from './FoundryAuthGate'
+import FoundryAutomationStudio from './FoundryAutomationStudio'
+import { authenticatedFetch } from '../lib/auth'
 
 type Project = { id: string; name: string; description?: string }
-type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null }
+type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null; lifecycle_status?: string }
 type DatasetColumn = {
   name: string
   inferred_type: string
@@ -44,6 +47,12 @@ type Dataset = {
   preview?: Record<string, unknown>[]
 }
 type Preview = { rows: Record<string, unknown>[]; limit: number; row_count: number }
+type TrackingHistory = {
+  run_id: string
+  events: Array<{ id: number; level: string; message: string; metadata: Record<string, unknown>; created_at: string }>
+  metrics: Array<{ id: number; step: number; metrics: Record<string, number>; created_at: string }>
+  checkpoints: Array<{ id: number; name: string; step: number; artifact_uri: string; metrics: Record<string, number>; created_at: string }>
+}
 type ExperimentRun = {
   id: string
   model_id: string
@@ -52,6 +61,7 @@ type ExperimentRun = {
   parameters: Record<string, unknown>
   metrics?: Record<string, number> | null
   error?: string | null
+  artifact_uri?: string | null
   created_at: string
   attempt: number
 }
@@ -80,7 +90,8 @@ function displayValue(value: unknown) {
   return String(value)
 }
 
-export default function FoundryStudio({ apiBase }: { apiBase: string }) {
+function FoundryWorkspace({ apiBase }: { apiBase: string }) {
+  const apiFetch = (input: RequestInfo | URL, init: RequestInit = {}) => authenticatedFetch(input, init, apiBase)
   const [projects, setProjects] = useState<Project[]>([])
   const [models, setModels] = useState<Model[]>([])
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -97,6 +108,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [runs, setRuns] = useState<ExperimentRun[]>([])
+  const [trackingRunId, setTrackingRunId] = useState('')
+  const [tracking, setTracking] = useState<TrackingHistory | null>(null)
+  const [trackingLoading, setTrackingLoading] = useState(false)
   const [runModelId, setRunModelId] = useState('')
   const [runDatasetId, setRunDatasetId] = useState('')
   const [runParameters, setRunParameters] = useState('{"epochs": 3, "seed": 42}')
@@ -106,6 +120,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [error, setError] = useState('')
   const projectLoadSequenceRef = useRef(0)
   const previewRequestSequenceRef = useRef(0)
+  const trackingRequestSequenceRef = useRef(0)
 
   const selectedProject = useMemo(
     () => projects.find(project => project.id === projectId) ?? null,
@@ -116,7 +131,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setLoading(true)
     setError('')
     try {
-      const response = await fetch(apiBase + '/foundry/projects')
+      const response = await apiFetch(apiBase + '/foundry/projects')
       const result = await readResponse<{ items: Project[] }>(response)
       setProjects(result.items ?? [])
       setProjectId(current => current || result.items?.[0]?.id || '')
@@ -130,6 +145,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   async function loadProjectData(targetProjectId: string) {
     const requestSequence = ++projectLoadSequenceRef.current
     previewRequestSequenceRef.current += 1
+    trackingRequestSequenceRef.current += 1
+    setTrackingLoading(false)
     if (!targetProjectId) {
       setModels([])
       setDatasets([])
@@ -137,6 +154,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setSelectedDatasetId('')
       setPreview(null)
       setRuns([])
+      setTrackingRunId('')
+      setTracking(null)
       setRunModelId('')
       setRunDatasetId('')
       return
@@ -144,9 +163,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     try {
       const [modelResponse, datasetResponse, runResponse] = await Promise.all([
-        fetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
-        fetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
-        fetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
+        apiFetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
       ])
       const [modelResult, datasetResult, runResult] = await Promise.all([
         readResponse<{ items: Model[] }>(modelResponse),
@@ -158,6 +177,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
       setRuns(runResult.items ?? [])
+      setTrackingRunId('')
+      setTracking(null)
       setRunModelId(current => modelResult.items?.some(model => model.id === current) ? current : modelResult.items?.[0]?.id ?? '')
       setRunDatasetId(current => nextDatasets.some(dataset => dataset.id === current && dataset.status === 'ready') ? current : nextDatasets.find(dataset => dataset.status === 'ready')?.id ?? '')
       setSelectedDatasetId(current =>
@@ -185,7 +206,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/projects', {
+      const response = await apiFetch(apiBase + '/foundry/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
@@ -210,7 +231,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/models', {
+      const response = await apiFetch(apiBase + '/foundry/models', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -274,7 +295,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       form.append('project_id', projectId)
       if (modelId) form.append('model_id', modelId)
       form.append('file', selectedFile)
-      const response = await fetch(apiBase + '/foundry/datasets', { method: 'POST', body: form })
+      const response = await apiFetch(apiBase + '/foundry/datasets', { method: 'POST', body: form })
       const dataset = await readResponse<Dataset>(response)
       setDatasets(current => [dataset, ...current.filter(item => item.id !== dataset.id)])
       setSelectedDatasetId(dataset.id)
@@ -305,7 +326,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
         throw new Error('Experiment parameters must be a JSON object.')
       }
-      const response = await fetch(apiBase + '/foundry/runs', {
+      const response = await apiFetch(apiBase + '/foundry/runs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model_id: runModelId, dataset_id: runDatasetId, parameters }),
@@ -320,13 +341,34 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     }
   }
 
+  async function promoteExperiment(runId: string) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes: 'Promoted from a verified successful experiment.' }),
+      })
+      const version = await readResponse<{ id: string; model_id: string; version: number }>(response)
+      setModels(current => current.map(item => item.id === version.model_id ? { ...item, lifecycle_status: 'ready' } : item))
+      setNotice('Verified model artifact promoted as version v' + version.version + '.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not promote the verified model artifact')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function cancelExperiment(runId: string) {
     if (busy) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const response = await fetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/cancel', { method: 'POST' })
       const run = await readResponse<ExperimentRun>(response)
       setRuns(current => current.map(item => item.id === run.id ? run : item))
       setNotice('Queued experiment cancelled.')
@@ -337,6 +379,30 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     }
   }
 
+  async function loadTracking(runId: string) {
+    if (trackingRunId === runId && tracking) {
+      setTrackingRunId('')
+      setTracking(null)
+      return
+    }
+    const requestSequence = ++trackingRequestSequenceRef.current
+    setTrackingRunId(runId)
+    setTracking(null)
+    setTrackingLoading(true)
+    setError('')
+    try {
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/tracking')
+      const result = await readResponse<TrackingHistory>(response)
+      if (requestSequence === trackingRequestSequenceRef.current) setTracking(result)
+    } catch (cause) {
+      if (requestSequence === trackingRequestSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load experiment tracking history')
+      }
+    } finally {
+      if (requestSequence === trackingRequestSequenceRef.current) setTrackingLoading(false)
+    }
+  }
+
   async function selectDataset(dataset: Dataset) {
     const requestSequence = ++previewRequestSequenceRef.current
     setSelectedDatasetId(dataset.id)
@@ -344,7 +410,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     setPreview(null)
     setError('')
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         apiBase + '/foundry/datasets/' + encodeURIComponent(dataset.id) + '/preview?limit=20',
       )
       const result = await readResponse<Preview & { dataset_id: string }>(response)
@@ -614,7 +680,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
             <Play size={14} /> Queue experiment
           </button>
         </form>
-        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted in the queue. A compute worker / training adapter is not configured yet, so queued runs will not start training until that integration is deployed.</div>
+        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted. The remote worker currently supports scikit-learn classification and regression; other frameworks remain queued until a matching adapter is deployed and connected.</div>
         {runs.length === 0 ? (
           <div className="foundry-empty-inline">No experiments queued for this workspace.</div>
         ) : (
@@ -632,12 +698,39 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
                   </div>
                   <span className={'foundry-run-status ' + run.status}>{run.status}</span>
                   {run.status === 'queued' && <button type="button" className="foundry-run-cancel" onClick={() => void cancelExperiment(run.id)} disabled={busy}>Cancel</button>}
+                  {run.status === 'succeeded' && run.artifact_uri && <button type="button" className="foundry-run-tracking-toggle" onClick={() => void promoteExperiment(run.id)} disabled={busy}>Promote version</button>}
+                  <button type="button" className="foundry-run-tracking-toggle" onClick={() => void loadTracking(run.id)} disabled={trackingLoading}>{trackingRunId === run.id ? 'Hide tracking' : 'View tracking'}</button>
+                  {trackingRunId === run.id && <div className="foundry-tracking-detail">
+                    {trackingLoading && <small>Loading tracking history…</small>}
+                    {!trackingLoading && tracking && <>
+                      <div className="foundry-tracking-grid">
+                        <div><strong>{tracking.events.length}</strong><span>Log events</span></div>
+                        <div><strong>{tracking.metrics.length}</strong><span>Metric points</span></div>
+                        <div><strong>{tracking.checkpoints.length}</strong><span>Checkpoints</span></div>
+                      </div>
+                      <section><b>Logs</b>{tracking.events.length ? tracking.events.map(event => <p key={event.id} className={'foundry-tracking-event ' + event.level}><span>{event.level.toUpperCase()}</span> {event.message} <small>{new Date(event.created_at).toLocaleString()}</small></p>) : <small>No log events recorded.</small>}</section>
+                      <section><b>Metric history</b>{tracking.metrics.length ? tracking.metrics.map(point => <p key={point.id}><strong>Step {point.step}</strong> {Object.entries(point.metrics).map(([key, value]) => key + ': ' + value).join(' · ')}</p>) : <small>No metrics recorded.</small>}</section>
+                      <section><b>Checkpoints</b>{tracking.checkpoints.length ? tracking.checkpoints.map(checkpoint => <p key={checkpoint.id}><strong>{checkpoint.name}</strong> · step {checkpoint.step}<small>{checkpoint.artifact_uri}</small></p>) : <small>No checkpoint references recorded.</small>}</section>
+                      <small className="foundry-tracking-note">Checkpoint entries are references; they do not verify that the remote artifact still exists.</small>
+                    </>}
+                  </div>}
                 </div>
               )
             })}
           </div>
         )}
       </section>
+
+      <FoundryAutomationStudio apiBase={apiBase} projectId={projectId} />
     </div>
+  )
+}
+
+
+export default function FoundryStudio({ apiBase }: { apiBase: string }) {
+  return (
+    <FoundryAuthGate apiBase={apiBase}>
+      <FoundryWorkspace apiBase={apiBase} />
+    </FoundryAuthGate>
   )
 }
