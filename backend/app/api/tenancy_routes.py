@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user, require_project_access
 from app.services import tenancy
+from app.services import auth as auth_service
 
 router = APIRouter(prefix="/foundry/projects", tags=["Project access"])
 
@@ -24,7 +25,7 @@ def add_member(project_id: str, payload: ProjectMemberRequest, user=Depends(get_
     actor_role = require_project_access(project_id, user, "admin")
     if payload.role == "owner" and actor_role != "owner":
         raise HTTPException(status_code=403, detail="Only a project owner can assign the owner role")
-    target = __import__("app.services.auth", fromlist=["get_user_by_email"]).get_user_by_email(payload.email)
+    target = auth_service.get_user_by_email(payload.email)
     if target is None or target.get("status") != "active":
         raise HTTPException(status_code=404, detail="An active account with this email was not found")
     try:
