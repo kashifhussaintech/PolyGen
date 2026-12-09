@@ -1,3 +1,6 @@
+import hashlib
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -43,6 +46,12 @@ def test_csv_upload_persists_schema_validation_and_preview(foundry_client):
     assert dataset["validation"]["missing_value_count"] == 1
     assert dataset["status"] == "needs_review"
     assert len(dataset["preview"]) == 2
+    content = b"text,label\nhello,1\n,0\n"
+    assert dataset["sha256"] == hashlib.sha256(content).hexdigest()
+    assert [column["name"] for column in dataset["columns"]] == ["text", "label"]
+    transfer_path, transfer_metadata = datasets.get_dataset_file(dataset["id"])
+    assert transfer_path.read_bytes() == content
+    assert transfer_metadata["sha256"] == hashlib.sha256(content).hexdigest()
     assert list(storage.glob("*.csv"))
 
     listed = client.get("/api/foundry/datasets", params={"project_id": project["id"]})
@@ -147,3 +156,26 @@ def test_preview_limit_is_bounded(foundry_client):
         params={"limit": 101},
     )
     assert response.status_code == 422
+
+
+def test_legacy_dataset_hash_is_backfilled_from_stored_file(foundry_client):
+    client, project, _ = foundry_client
+    content = b"text,label\nhello,1\nworld,0\n"
+    uploaded = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("legacy.csv", content, "text/csv")},
+    )
+    assert uploaded.status_code == 201
+    dataset_id = uploaded.json()["id"]
+    with sqlite3.connect(datasets.DATABASE_PATH) as con:
+        con.execute("UPDATE foundry_datasets SET sha256=NULL WHERE id=?", (dataset_id,))
+
+    dataset = datasets.get_dataset(dataset_id)
+    expected = hashlib.sha256(content).hexdigest()
+    assert dataset["sha256"] == expected
+    with sqlite3.connect(datasets.DATABASE_PATH) as con:
+        stored = con.execute(
+            "SELECT sha256 FROM foundry_datasets WHERE id=?", (dataset_id,)
+        ).fetchone()[0]
+    assert stored == expected
