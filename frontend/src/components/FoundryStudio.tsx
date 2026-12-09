@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
   AlertCircle,
@@ -104,6 +104,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const projectLoadSequenceRef = useRef(0)
+  const previewRequestSequenceRef = useRef(0)
 
   const selectedProject = useMemo(
     () => projects.find(project => project.id === projectId) ?? null,
@@ -126,6 +128,8 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   }
 
   async function loadProjectData(targetProjectId: string) {
+    const requestSequence = ++projectLoadSequenceRef.current
+    previewRequestSequenceRef.current += 1
     if (!targetProjectId) {
       setModels([])
       setDatasets([])
@@ -149,6 +153,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
         readResponse<{ items: Dataset[] }>(datasetResponse),
         readResponse<{ items: ExperimentRun[] }>(runResponse),
       ])
+      if (requestSequence !== projectLoadSequenceRef.current) return
       const nextDatasets = datasetResult.items ?? []
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
@@ -163,7 +168,9 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
       )
       setPreview(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load project datasets')
+      if (requestSequence === projectLoadSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load project datasets')
+      }
     }
   }
 
@@ -331,6 +338,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   }
 
   async function selectDataset(dataset: Dataset) {
+    const requestSequence = ++previewRequestSequenceRef.current
     setSelectedDatasetId(dataset.id)
     setActiveDataset(dataset)
     setPreview(null)
@@ -340,9 +348,11 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
         apiBase + '/foundry/datasets/' + encodeURIComponent(dataset.id) + '/preview?limit=20',
       )
       const result = await readResponse<Preview & { dataset_id: string }>(response)
-      setPreview(result)
+      if (requestSequence === previewRequestSequenceRef.current) setPreview(result)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load dataset preview')
+      if (requestSequence === previewRequestSequenceRef.current) {
+        setError(cause instanceof Error ? cause.message : 'Could not load dataset preview')
+      }
     }
   }
 
