@@ -48,3 +48,5 @@ jobs:
         working-directory: worker
       - run: docker build --build-arg INSTALL_TRANSFORMERS=false -t polygen-worker:ci .
         working-directory: worker
+      - run: docker build -t polygen-api:ci .
+        working-directory: backend
