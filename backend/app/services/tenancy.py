@@ -1,0 +1,150 @@
+"""Project membership and role-based access control."""
+from app.core.sqlite import connect_database
+from app.core.config import DATABASE_PATH
+
+ROLE_LEVEL = {"viewer": 10, "editor": 20, "admin": 30, "owner": 40}
+VALID_ROLES = set(ROLE_LEVEL)
+
+
+def _connect():
+    con = connect_database(DATABASE_PATH)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS foundry_project_members (
+            project_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('owner','admin','editor','viewer')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY(project_id, user_id)
+        )
+    """)
+    con.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user ON foundry_project_members(user_id, project_id)")
+    return con
+
+
+def grant_project_role(project_id, user_id, role="viewer"):
+    if role not in VALID_ROLES:
+        raise ValueError("Unsupported project role")
+    with _connect() as con:
+        project = con.execute("SELECT id FROM foundry_projects WHERE id=?", (project_id,)).fetchone()
+        user = con.execute("SELECT id FROM auth_users WHERE id=? AND status='active'", (user_id,)).fetchone()
+        if project is None:
+            raise LookupError("Foundry project not found")
+        if user is None:
+            raise LookupError("Active user account not found")
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+        con.execute("""
+            INSERT INTO foundry_project_members(project_id,user_id,role,created_at,updated_at)
+            VALUES(?,?,?,?,?)
+            ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at
+        """, (project_id, user_id, role, now, now))
+    return get_project_member(project_id, user_id)
+
+
+def get_project_role(project_id, user_id):
+    with _connect() as con:
+        row = con.execute(
+            "SELECT role FROM foundry_project_members WHERE project_id=? AND user_id=?",
+            (project_id, user_id),
+        ).fetchone()
+    return row["role"] if row else None
+
+
+def require_project_role(project_id, user_id, minimum="viewer"):
+    if minimum not in ROLE_LEVEL:
+        raise ValueError("Unsupported minimum role")
+    actual = get_project_role(project_id, user_id)
+    if actual is None or ROLE_LEVEL[actual] < ROLE_LEVEL[minimum]:
+        raise PermissionError("You do not have permission to access this project")
+    return actual
+
+
+def require_model_role(model_id, user_id, minimum="viewer"):
+    with _connect() as con:
+        row = con.execute("SELECT project_id FROM foundry_models WHERE id=?", (model_id,)).fetchone()
+    if row is None or not row["project_id"]:
+        raise LookupError("Foundry model not found")
+    require_project_role(row["project_id"], user_id, minimum)
+    return row["project_id"]
+
+
+def require_dataset_role(dataset_id, user_id, minimum="viewer"):
+    with _connect() as con:
+        row = con.execute("SELECT project_id FROM foundry_datasets WHERE id=?", (dataset_id,)).fetchone()
+    if row is None:
+        raise LookupError("Foundry dataset not found")
+    require_project_role(row["project_id"], user_id, minimum)
+    return row["project_id"]
+
+
+def require_run_role(run_id, user_id, minimum="viewer"):
+    with _connect() as con:
+        row = con.execute("SELECT project_id FROM foundry_experiment_runs WHERE id=?", (run_id,)).fetchone()
+    if row is None:
+        raise LookupError("Foundry experiment run not found")
+    require_project_role(row["project_id"], user_id, minimum)
+    return row["project_id"]
+
+
+def list_user_projects(user_id):
+    with _connect() as con:
+        rows = con.execute("""
+            SELECT p.*, m.role AS current_user_role
+            FROM foundry_projects p
+            JOIN foundry_project_members m ON m.project_id=p.id
+            WHERE m.user_id=?
+            ORDER BY p.updated_at DESC LIMIT 200
+        """, (user_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_project_member(project_id, user_id):
+    with _connect() as con:
+        row = con.execute("""
+            SELECT u.id AS user_id, u.email, u.display_name, m.role, m.created_at
+            FROM foundry_project_members m
+            JOIN auth_users u ON u.id=m.user_id
+            WHERE m.project_id=? AND m.user_id=?
+        """, (project_id, user_id)).fetchone()
+    return dict(row) if row else None
+
+
+def list_project_members(project_id):
+    with _connect() as con:
+        rows = con.execute("""
+            SELECT u.id AS user_id, u.email, u.display_name, m.role, m.created_at
+            FROM foundry_project_members m
+            JOIN auth_users u ON u.id=m.user_id
+            WHERE m.project_id=? ORDER BY
+                CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'editor' THEN 2 ELSE 3 END,
+                u.email
+        """, (project_id,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def remove_project_member(project_id, user_id):
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            "SELECT role FROM foundry_project_members WHERE project_id=? AND user_id=?",
+            (project_id, user_id),
+        ).fetchone()
+        if row is None:
+            con.commit()
+            return False
+        if row["role"] == "owner":
+            owners = con.execute(
+                "SELECT COUNT(*) AS count FROM foundry_project_members WHERE project_id=? AND role='owner'",
+                (project_id,),
+            ).fetchone()["count"]
+            if owners <= 1:
+                raise ValueError("The final project owner cannot be removed")
+        con.execute("DELETE FROM foundry_project_members WHERE project_id=? AND user_id=?", (project_id, user_id))
+        con.commit()
+        return True
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
