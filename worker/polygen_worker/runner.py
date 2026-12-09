@@ -95,7 +95,11 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
             })
             framework = str((context.get("model") or {}).get("framework") or "").lower()
             task_type = str((context.get("model") or {}).get("task_type") or "").lower()
-            if framework == "transformers" and task_type == "text-classification":
+            if framework == "transformers" and task_type == "text-generation":
+                from .trainer_llm import train_llm_lora
+                artifact_path = root / "qlora-adapter.zip"
+                metrics, artifact_path = train_llm_lora(context, dataset_path, artifact_path)
+            elif framework == "transformers" and task_type == "text-classification":
                 from .trainer_transformers import train_text_classifier
                 artifact_path = root / "model-bundle.zip"
                 metrics, artifact_path = train_text_classifier(context, dataset_path, artifact_path)
@@ -170,6 +174,15 @@ def run_worker(
             "framework": "transformers",
             "task_type": "text-classification",
         })
+        if (
+            find_spec("peft") is not None
+            and find_spec("bitsandbytes") is not None
+            and find_spec("accelerate") is not None
+        ):
+            supported_capabilities.append({
+                "framework": "transformers",
+                "task_type": "text-generation",
+            })
     with PolyGenClient(api_base, worker_token, worker_id) as client:
         LOGGER.info(
             "PolyGen worker %s started (capabilities=%s + allowlisted automations)",
