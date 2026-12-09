@@ -66,13 +66,14 @@ def propose_workflow(project_id: str, prompt: str):
     if not 8 <= len(prompt) <= 2000:
         raise ValueError("Automation prompt must contain 8 to 2000 characters")
 
-    base_url = os.getenv("POLYGEN_AUTOMATION_LLM_BASE_URL", "").strip().rstrip("/")
+    base_url = os.getenv("POLYGEN_AUTOMATION_LLM_BASE_URL", os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")).strip().rstrip("/")
     api_key = os.getenv("POLYGEN_AUTOMATION_LLM_API_KEY", "").strip()
     model = os.getenv("POLYGEN_AUTOMATION_LLM_MODEL", DEFAULT_MODEL).strip()
     if not base_url:
         raise RuntimeError(
             "AI automation planning is not configured. Set POLYGEN_AUTOMATION_LLM_BASE_URL "
-            "to an OpenAI-compatible model endpoint (for example a private Ollama or vLLM endpoint)."
+            "to an OpenAI-compatible model endpoint. The default is local Ollama at "
+            "http://127.0.0.1:11434/v1."
         )
     if not base_url.startswith(("https://", "http://")) or len(base_url) > 500:
         raise RuntimeError("Automation model base URL must be a valid HTTP(S) endpoint")
