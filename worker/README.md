@@ -38,7 +38,41 @@ The backend also needs an HTTPS origin accessible from the remote worker. Restar
 the API after changing environment variables. Confirm the health endpoint and
 that the /api/providers response reports the configured storage.
 
+## Container deployment
+
+The remote worker has a non-root, read-only container image. Configure these
+environment variables in the deployment environment (do not commit a .env
+file containing secrets):
+
+- POLYGEN_API_BASE_URL=https://YOUR_API_HOST/api
+- POLYGEN_WORKER_TOKEN=<the same server-side POLYGEN_FOUNDRY_WORKER_TOKEN>
+- POLYGEN_WORKER_ID=tabular-worker-01
+
+Build and start the CPU tabular worker:
+
+~~~bash
+cd worker
+docker compose -f compose.yaml up -d --build tabular-worker
+docker compose -f compose.yaml logs -f tabular-worker
+~~~
+
+On a separate NVIDIA GPU host with compatible NVIDIA drivers and the NVIDIA
+Container Toolkit installed, enable the optional Transformers profile:
+
+~~~bash
+cd worker
+docker compose --profile gpu -f compose.yaml up -d --build transformers-worker
+docker compose -f compose.yaml logs -f transformers-worker
+~~~
+
+The optional profile installs PyTorch and Transformers and requests all GPUs.
+It has a 24 GB container memory limit and uses /tmp for model caches. Change
+resource limits for the actual GPU host. Do not start this profile on the
+user's Intel UHD laptop; use a separate GPU worker host. Stop with docker
+compose down from the same directory.
+
 ## Worker installation
+
 
 Use Python 3.11 or 3.12 on a remote Linux/Windows worker with adequate memory.
 For the current 20 MB dataset limit, start with 2–4 CPU cores and 4–8 GB RAM.
