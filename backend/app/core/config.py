@@ -15,6 +15,7 @@ DATABASE_PATH.parent.mkdir(parents=True, exist_ok=True)
 GENERATION_PROVIDER = os.getenv("POLYGEN_GENERATION_PROVIDER", "huggingface_space").strip().lower()
 HF_SPACE_ID = os.getenv("POLYGEN_HF_SPACE_ID", "").strip()
 HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
+FOUNDRY_WORKER_TOKEN = os.getenv("POLYGEN_FOUNDRY_WORKER_TOKEN", "").strip()
 try:
     HF_CLIENT_TIMEOUT_SECONDS = max(30, min(900, int(os.getenv("POLYGEN_HF_CLIENT_TIMEOUT_SECONDS", "300"))))
 except ValueError:

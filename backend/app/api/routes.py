@@ -1,7 +1,7 @@
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
-from app.core.config import GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
+from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
 from app.services.jobs import create_job, get_job, list_jobs
 from app.services.assets import list_assets
 from app.services.orchestrator import run_generation, run_image_generation
@@ -13,6 +13,7 @@ from app.services.image_validation import (
     validate_image_bytes,
 )
 from app.services.storage import get_asset_path, create_presigned_download
+import secrets
 
 router = APIRouter()
 class JobRequest(BaseModel):
@@ -318,3 +319,106 @@ def cancel_foundry_run(run_id: str):
     if run is None:
         raise HTTPException(status_code=404, detail="Foundry experiment run not found")
     return run
+
+
+
+# ---------------------------------------------------------------------------
+# Day 04: worker-authenticated experiment telemetry.
+from app.services import foundry_tracking as foundry_tracking_service
+
+
+def _require_foundry_worker_token(token):
+    if not FOUNDRY_WORKER_TOKEN:
+        raise HTTPException(status_code=503, detail="Foundry worker telemetry is disabled; configure POLYGEN_FOUNDRY_WORKER_TOKEN")
+    if not token or not secrets.compare_digest(token, FOUNDRY_WORKER_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid Foundry worker token")
+
+
+class FoundryWorkerEventRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    level: Literal["info", "warning", "error"] = "info"
+    message: str = Field(min_length=1, max_length=2000)
+    metadata: dict = Field(default_factory=dict)
+
+
+class FoundryWorkerMetricsRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    step: int = Field(ge=0, le=1_000_000_000)
+    metrics: dict
+
+
+class FoundryWorkerCheckpointRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+    step: int = Field(ge=0, le=1_000_000_000)
+    artifact_uri: str = Field(min_length=1, max_length=1000)
+    metrics: dict = Field(default_factory=dict)
+
+
+@router.post("/foundry/runs/{run_id}/events", status_code=201)
+def record_foundry_run_event(
+    run_id: str,
+    payload: FoundryWorkerEventRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_tracking_service.record_event(
+            run_id, payload.worker_id, payload.level, payload.message, payload.metadata
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/metrics", status_code=201)
+def record_foundry_run_metrics(
+    run_id: str,
+    payload: FoundryWorkerMetricsRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_tracking_service.record_metrics(
+            run_id, payload.worker_id, payload.step, payload.metrics
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/checkpoints", status_code=201)
+def record_foundry_run_checkpoint(
+    run_id: str,
+    payload: FoundryWorkerCheckpointRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_tracking_service.record_checkpoint(
+            run_id, payload.worker_id, payload.name, payload.step,
+            payload.artifact_uri, payload.metrics
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/foundry/runs/{run_id}/tracking")
+def get_foundry_run_tracking(run_id: str, limit: int = 100):
+    try:
+        result = foundry_tracking_service.get_tracking(run_id, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Foundry experiment run not found")
+    return result
