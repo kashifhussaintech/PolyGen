@@ -39,6 +39,7 @@ services:
       dockerfile: Dockerfile
       args:
         INSTALL_TRANSFORMERS: ${POLYGEN_WORKER_INSTALL_TRANSFORMERS:-false}
+        INSTALL_LLM: ${POLYGEN_WORKER_INSTALL_LLM:-false}
     image: polygen-worker:local
     restart: unless-stopped
     env_file:
