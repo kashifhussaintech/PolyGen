@@ -95,7 +95,7 @@ def _decode_json(value):
     return json.loads(value) if value else {}
 
 
-def record_event(run_id, worker_id, level, message, metadata=None):
+def record_event(run_id, worker_id, level, message, metadata=None, lease_token=None):
     if level not in EVENT_LEVELS:
         raise ValueError("Event level must be info, warning or error")
     if not isinstance(message, str) or not message.strip() or len(message) > MAX_MESSAGE_LENGTH:
@@ -104,7 +104,7 @@ def record_event(run_id, worker_id, level, message, metadata=None):
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        foundry_runs._assert_worker_run(con, run_id, worker_id)
+        foundry_runs._assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         cursor = con.execute(
             """INSERT INTO foundry_run_events
                (run_id, worker_id, level, message, metadata_json, created_at)
@@ -121,13 +121,13 @@ def record_event(run_id, worker_id, level, message, metadata=None):
     return next(item for item in get_tracking(run_id)["events"] if item["id"] == event_id)
 
 
-def record_metrics(run_id, worker_id, step, metrics):
+def record_metrics(run_id, worker_id, step, metrics, lease_token=None):
     _assert_step(step)
     encoded = _validate_metrics(metrics)
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        foundry_runs._assert_worker_run(con, run_id, worker_id)
+        foundry_runs._assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         cursor = con.execute(
             """INSERT INTO foundry_run_metrics
                (run_id, worker_id, step, metrics_json, created_at)
@@ -146,7 +146,7 @@ def record_metrics(run_id, worker_id, step, metrics):
     return next(item for item in get_tracking(run_id)["metrics"] if item["id"] == metric_id)
 
 
-def record_checkpoint(run_id, worker_id, name, step, artifact_uri, metrics=None):
+def record_checkpoint(run_id, worker_id, name, step, artifact_uri, metrics=None, lease_token=None):
     _assert_step(step)
     if not isinstance(name, str) or not name.strip() or len(name) > 120:
         raise ValueError("Checkpoint name must contain 1 to 120 characters")
@@ -160,7 +160,7 @@ def record_checkpoint(run_id, worker_id, name, step, artifact_uri, metrics=None)
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        foundry_runs._assert_worker_run(con, run_id, worker_id)
+        foundry_runs._assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         cursor = con.execute(
             """INSERT INTO foundry_run_checkpoints
                (run_id, worker_id, name, step, artifact_uri, metrics_json, created_at)
