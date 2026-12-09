@@ -134,7 +134,7 @@ export default function FoundryStudio({ apiBase }: { apiBase: string }) {
     }
     setError('')
     try {
-      const [modelResponse, datasetResponse] = await Promise.all([
+      const [modelResponse, datasetResponse, runResponse] = await Promise.all([
         fetch(apiBase + '/foundry/models?project_id=' + encodeURIComponent(targetProjectId)),
         fetch(apiBase + '/foundry/datasets?project_id=' + encodeURIComponent(targetProjectId)),
         fetch(apiBase + '/foundry/runs?project_id=' + encodeURIComponent(targetProjectId)),
