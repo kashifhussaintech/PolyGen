@@ -343,7 +343,7 @@ class FoundryWorkerEventRequest(BaseModel):
 
 class FoundryWorkerMetricsRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
-    step: int = Field(ge=0, le=1_000_000_000)
+    step: int = Field(strict=True, ge=0, le=1_000_000_000)
     metrics: dict
 
 
