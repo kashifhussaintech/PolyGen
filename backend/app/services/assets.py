@@ -1,8 +1,8 @@
-﻿import json
-import sqlite3
+import json
 from datetime import datetime, timezone
 
 from app.core.config import DATABASE_PATH
+from app.core.sqlite import connect_database
 
 
 def _ensure_assets_table(con):
@@ -31,8 +31,7 @@ def _ensure_assets_table(con):
 
 
 def list_assets():
-    with sqlite3.connect(DATABASE_PATH) as con:
-        con.row_factory = sqlite3.Row
+    with connect_database(DATABASE_PATH) as con:
         _ensure_assets_table(con)
         rows = con.execute(
             "SELECT * FROM assets ORDER BY created_at DESC LIMIT 100"
@@ -69,7 +68,7 @@ def save_asset(asset: dict):
     validation = asset.get("mesh_validation")
     quality_report = asset.get("quality_report")
 
-    with sqlite3.connect(DATABASE_PATH) as con:
+    with connect_database(DATABASE_PATH) as con:
         _ensure_assets_table(con)
         con.execute(
             """
