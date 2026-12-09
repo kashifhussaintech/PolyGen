@@ -29,3 +29,6 @@ R2_BUCKET = os.getenv("R2_BUCKET", "polygen-assets").strip()
 R2_ENDPOINT = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else ""
 
 CORS_ORIGINS = [origin.strip() for origin in os.getenv("POLYGEN_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,https://localhost,http://localhost").split(",") if origin.strip()]
+
+# User authentication: configure a unique, random secret with at least 32 bytes.
+AUTH_JWT_SECRET = os.getenv("POLYGEN_AUTH_JWT_SECRET", "").strip()
