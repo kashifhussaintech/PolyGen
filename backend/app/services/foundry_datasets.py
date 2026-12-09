@@ -326,6 +326,22 @@ def get_dataset(dataset_id):
     return _decode(row)
 
 
+def get_dataset_file(dataset_id):
+    """Return a validated path and safe metadata for worker dataset transfer."""
+    with _connect() as con:
+        row = con.execute(
+            "SELECT id, project_id, original_filename, storage_filename, format, size_bytes, sha256, row_count, status FROM foundry_datasets WHERE id=?",
+            (dataset_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    storage_dir = Path(DATASET_STORAGE_DIR).resolve()
+    path = (storage_dir / row["storage_filename"]).resolve()
+    if path.parent != storage_dir or not path.is_file():
+        raise FileNotFoundError("Stored dataset file is unavailable")
+    return path, dict(row)
+
+
 def get_dataset_preview(dataset_id, limit=DEFAULT_PREVIEW_ROWS):
     if not 1 <= limit <= MAX_PREVIEW_ROWS:
         raise ValueError(f"Preview limit must be between 1 and {MAX_PREVIEW_ROWS}")
