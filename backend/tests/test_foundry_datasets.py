@@ -4,8 +4,10 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+import app.api.routes as api_routes
 import app.services.foundry as foundry
 import app.services.foundry_datasets as datasets
+import app.services.foundry_runs as foundry_runs
 import app.services.auth as auth
 import app.services.tenancy as tenancy
 from app.main import app
@@ -17,6 +19,7 @@ def foundry_client(tmp_path, monkeypatch):
     storage = tmp_path / "datasets"
     monkeypatch.setattr(foundry, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATABASE_PATH", database)
+    monkeypatch.setattr(foundry_runs, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATASET_STORAGE_DIR", storage)
     monkeypatch.setattr(auth, "DATABASE_PATH", database)
     monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "dataset-test-auth-secret-" + "x" * 32)
@@ -179,3 +182,51 @@ def test_legacy_dataset_hash_is_backfilled_from_stored_file(foundry_client):
             "SELECT sha256 FROM foundry_datasets WHERE id=?", (dataset_id,)
         ).fetchone()[0]
     assert stored == expected
+
+
+def test_worker_context_and_download_include_dataset_hash_and_columns(foundry_client, monkeypatch):
+    client, project, _ = foundry_client
+    content = b"text,label\nhello,yes\nworld,no\n"
+    uploaded = client.post(
+        "/api/foundry/datasets",
+        data={"project_id": project["id"]},
+        files={"file": ("training.csv", content, "text/csv")},
+    )
+    assert uploaded.status_code == 201
+    dataset = uploaded.json()
+    model = foundry.create_model(
+        name="Worker transfer model",
+        task_type="text-generation",
+        framework="transformers",
+        project_id=project["id"],
+        base_model="Qwen/Qwen2.5-1.5B",
+    )
+    run = foundry_runs.create_run(model_id=model["id"], dataset_id=dataset["id"])
+    claim = foundry_runs.claim_next_run("dataset-transfer-worker")
+    assert claim["id"] == run["id"]
+
+    worker_secret = "dataset-transfer-worker-secret-1234567890"
+    monkeypatch.setattr(api_routes, "FOUNDRY_WORKER_TOKEN", worker_secret)
+    headers = {
+        "X-PolyGen-Worker-Token": worker_secret,
+        "X-PolyGen-Lease-Token": claim["lease_token"],
+    }
+    params = {"worker_id": "dataset-transfer-worker"}
+    context = client.get(
+        f"/api/foundry/workers/runs/{run['id']}/context",
+        params=params,
+        headers=headers,
+    )
+    assert context.status_code == 200
+    expected_hash = hashlib.sha256(content).hexdigest()
+    assert context.json()["dataset"]["sha256"] == expected_hash
+    assert [column["name"] for column in context.json()["dataset"]["columns"]] == ["text", "label"]
+
+    download = client.get(
+        f"/api/foundry/workers/runs/{run['id']}/dataset",
+        params=params,
+        headers=headers,
+    )
+    assert download.status_code == 200
+    assert download.content == content
+    assert download.headers["x-polygen-dataset-sha256"] == expected_hash
