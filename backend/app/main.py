@@ -12,7 +12,7 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization", "X-PolyGen-Worker-Token"],
+    allow_headers=["Content-Type", "Authorization", "X-PolyGen-Worker-Token", "X-PolyGen-Lease-Token"],
 )
 app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
