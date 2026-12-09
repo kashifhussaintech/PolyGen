@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+
 from app.core.sqlite import DEFAULT_BUSY_TIMEOUT_MS, connect_database
 
 
