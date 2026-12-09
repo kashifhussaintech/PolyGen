@@ -333,25 +333,28 @@ def consume_rate_limit(identity, max_attempts=5, window_seconds=3600):
         raise ValueError("Invalid rate-limit policy")
     key_hash = _rate_key(identity)
     now = _now()
+    blocked_until = 0
     with _connection() as con:
         row = con.execute("SELECT * FROM auth_rate_limits WHERE key_hash=?", (key_hash,)).fetchone()
         if row and row["blocked_until"] > now:
-            raise PermissionError(f"Too many attempts. Try again in {row['blocked_until'] - now} seconds.")
+            retry_after = row["blocked_until"] - now
+            raise PermissionError(f"Too many attempts. Try again in {retry_after} seconds.")
         if row is None or now - row["window_started_at"] >= window_seconds:
             started, attempts = now, 1
         else:
             started, attempts = row["window_started_at"], row["attempts"] + 1
-        blocked = now + window_seconds if attempts > max_attempts else 0
+        blocked_until = now + window_seconds if attempts > max_attempts else 0
         con.execute(
             """INSERT INTO auth_rate_limits(key_hash,window_started_at,attempts,blocked_until,updated_at)
                VALUES(?,?,?,?,?)
                ON CONFLICT(key_hash) DO UPDATE SET window_started_at=excluded.window_started_at,
                    attempts=excluded.attempts, blocked_until=excluded.blocked_until, updated_at=excluded.updated_at""",
-            (key_hash, started, attempts, blocked, now),
+            (key_hash, started, attempts, blocked_until, now),
         )
-        if blocked > now:
-            raise PermissionError(f"Too many attempts. Try again in {blocked - now} seconds.")
-
+    # Commit the new block before notifying the client; raising inside this
+    # transaction context would roll back the rate-limit record.
+    if blocked_until > now:
+        raise PermissionError(f"Too many attempts. Try again in {blocked_until - now} seconds.")
 
 def clear_rate_limit(identity):
     key_hash = _rate_key(identity)
