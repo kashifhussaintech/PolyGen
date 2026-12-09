@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
+import os
 import tempfile
 import zipfile
 from pathlib import Path
@@ -176,7 +176,8 @@ def train_text_classifier(
         def __getitem__(self, index):
             return self.texts[index], self.target_values[index]
 
-    tokenizer = AutoTokenizer.from_pretrained(config["base_model"], use_fast=True)
+    hf_token = os.getenv("HF_TOKEN") or None
+    tokenizer = AutoTokenizer.from_pretrained(config["base_model"], use_fast=True, token=hf_token)
     if tokenizer.pad_token is None:
         if tokenizer.eos_token is None:
             raise TrainingAdapterError("Selected tokenizer has no padding or EOS token")
@@ -189,6 +190,8 @@ def train_text_classifier(
         num_labels=len(labels.classes_),
         id2label=id2label,
         label2id=label2id,
+        ignore_mismatched_sizes=True,
+        token=hf_token,
     )
     model.config.pad_token_id = tokenizer.pad_token_id
 
