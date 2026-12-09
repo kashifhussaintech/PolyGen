@@ -18,7 +18,7 @@ import FoundryAutomationStudio from './FoundryAutomationStudio'
 import { authenticatedFetch } from '../lib/auth'
 
 type Project = { id: string; name: string; description?: string }
-type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null }
+type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null; lifecycle_status?: string }
 type DatasetColumn = {
   name: string
   inferred_type: string
@@ -61,6 +61,7 @@ type ExperimentRun = {
   parameters: Record<string, unknown>
   metrics?: Record<string, number> | null
   error?: string | null
+  artifact_uri?: string | null
   created_at: string
   attempt: number
 }
@@ -335,6 +336,27 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       setNotice('Experiment queued. It will wait for a configured compute worker; no training is running yet.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not queue experiment')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function promoteExperiment(runId: string) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const response = await apiFetch(apiBase + '/foundry/runs/' + encodeURIComponent(runId) + '/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes: 'Promoted from a verified successful experiment.' }),
+      })
+      const version = await readResponse<{ id: string; model_id: string; version: number }>(response)
+      setModels(current => current.map(item => item.id === version.model_id ? { ...item, lifecycle_status: 'ready' } : item))
+      setNotice('Verified model artifact promoted as version v' + version.version + '.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not promote the verified model artifact')
     } finally {
       setBusy(false)
     }
@@ -676,6 +698,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
                   </div>
                   <span className={'foundry-run-status ' + run.status}>{run.status}</span>
                   {run.status === 'queued' && <button type="button" className="foundry-run-cancel" onClick={() => void cancelExperiment(run.id)} disabled={busy}>Cancel</button>}
+                  {run.status === 'succeeded' && run.artifact_uri && <button type="button" className="foundry-run-tracking-toggle" onClick={() => void promoteExperiment(run.id)} disabled={busy}>Promote version</button>}
                   <button type="button" className="foundry-run-tracking-toggle" onClick={() => void loadTracking(run.id)} disabled={trackingLoading}>{trackingRunId === run.id ? 'Hide tracking' : 'View tracking'}</button>
                   {trackingRunId === run.id && <div className="foundry-tracking-detail">
                     {trackingLoading && <small>Loading tracking history…</small>}
