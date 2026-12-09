@@ -237,11 +237,10 @@ def test_worker_run_claim_passes_declared_capabilities(monkeypatch):
     monkeypatch.setattr(
         routes.foundry_runs_service,
         "claim_next_run",
-        lambda worker_id, lease_seconds, frameworks, task_types: seen.update({
+        lambda worker_id, lease_seconds, capabilities: seen.update({
             "worker_id": worker_id,
             "lease_seconds": lease_seconds,
-            "frameworks": frameworks,
-            "task_types": task_types,
+            "capabilities": capabilities,
         }) or None,
     )
     response = client.post(
@@ -250,14 +249,18 @@ def test_worker_run_claim_passes_declared_capabilities(monkeypatch):
         json={
             "worker_id": "sklearn-worker",
             "lease_seconds": 120,
-            "frameworks": ["scikit-learn"],
-            "task_types": ["classification", "regression"],
+            "capabilities": [
+                {"framework": "scikit-learn", "task_type": "classification"},
+                {"framework": "scikit-learn", "task_type": "regression"},
+            ],
         },
     )
     assert response.status_code == 200
     assert seen == {
         "worker_id": "sklearn-worker",
         "lease_seconds": 120,
-        "frameworks": ["scikit-learn"],
-        "task_types": ["classification", "regression"],
+        "capabilities": [
+            {"framework": "scikit-learn", "task_type": "classification"},
+            {"framework": "scikit-learn", "task_type": "regression"},
+        ],
     }
