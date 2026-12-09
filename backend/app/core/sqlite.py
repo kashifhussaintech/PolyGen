@@ -16,9 +16,19 @@ def connect_database(database_path, *, timeout_seconds=30):
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=timeout_seconds)
     connection.row_factory = sqlite3.Row
-    connection.execute(f"PRAGMA busy_timeout={DEFAULT_BUSY_TIMEOUT_MS}")
-    mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
-    if str(mode).lower() != "wal":
-        connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA synchronous=NORMAL")
-    return connection
+    try:
+        connection.execute(f"PRAGMA busy_timeout={DEFAULT_BUSY_TIMEOUT_MS}")
+        mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+        if str(mode).lower() != "wal":
+            try:
+                connection.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError:
+                # Another process may have enabled WAL during first-use startup.
+                mode = connection.execute("PRAGMA journal_mode").fetchone()[0]
+                if str(mode).lower() != "wal":
+                    raise
+        connection.execute("PRAGMA synchronous=NORMAL")
+        return connection
+    except Exception:
+        connection.close()
+        raise
