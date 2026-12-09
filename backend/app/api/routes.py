@@ -873,3 +873,247 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
         return version
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Asynchronous model deployment and inference serving.
+from app.services import foundry_deployments as foundry_deployments_service
+
+
+class FoundryDeploymentRequest(BaseModel):
+    notes: str = Field(default="", max_length=1000)
+
+
+class FoundryInferenceRequest(BaseModel):
+    inputs: dict = Field(default_factory=dict)
+
+
+class FoundryInferenceWorkerClaimRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_seconds: int = Field(default=300, ge=30, le=900)
+    capabilities: list[FoundryWorkerCapability] = Field(min_length=1, max_length=20)
+
+
+class FoundryInferenceWorkerHeartbeatRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    lease_seconds: int = Field(default=300, ge=30, le=900)
+
+
+class FoundryInferenceWorkerResultRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    result: dict
+
+
+class FoundryInferenceWorkerFailRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    error: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/foundry/models/{model_id}/versions/{version_id}/deployments", status_code=201)
+def deploy_foundry_model(model_id: str, version_id: str, payload: FoundryDeploymentRequest, user=Depends(get_current_user)):
+    project_id = require_model_access(model_id, user, "editor")
+    versions = foundry_service.list_model_versions(model_id)
+    if versions is None:
+        raise HTTPException(status_code=404, detail="Foundry model not found")
+    version = next((item for item in versions if item["id"] == version_id), None)
+    if version is None:
+        raise HTTPException(status_code=404, detail="Model version not found")
+    if not version.get("artifact_id") or not version.get("artifact_uri"):
+        raise HTTPException(status_code=409, detail="Only artifact-backed model versions can be deployed")
+    try:
+        artifact = foundry_artifacts_service.verify_registered_artifact(project_id, version["artifact_id"])
+        if artifact.get("status") != "verified" or artifact.get("uri") != version["artifact_uri"]:
+            raise HTTPException(status_code=409, detail="Model version artifact failed integrity verification")
+        deployment = foundry_deployments_service.create_deployment(project_id, foundry_service.get_model(model_id), version, artifact)
+        return deployment
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail="Model version artifact is unavailable") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/foundry/projects/{project_id}/deployments")
+def list_foundry_deployments(project_id: str, limit: int = 100, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
+    try:
+        return {"items": foundry_deployments_service.list_deployments(project_id, limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/foundry/deployments/{deployment_id}/disable")
+def disable_foundry_deployment(deployment_id: str, user=Depends(get_current_user)):
+    deployment = foundry_deployments_service.get_deployment(deployment_id)
+    if deployment is None:
+        raise HTTPException(status_code=404, detail="Model deployment not found")
+    require_project_access(deployment["project_id"], user, "editor")
+    updated = foundry_deployments_service.disable_deployment(deployment_id)
+    return updated
+
+
+@router.post("/foundry/deployments/{deployment_id}/predictions", status_code=202)
+def enqueue_foundry_prediction(
+    deployment_id: str,
+    payload: FoundryInferenceRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    user=Depends(get_current_user),
+):
+    deployment = foundry_deployments_service.get_deployment(deployment_id)
+    if deployment is None:
+        raise HTTPException(status_code=404, detail="Model deployment not found")
+    require_project_access(deployment["project_id"], user, "viewer")
+    try:
+        return foundry_deployments_service.enqueue_inference(
+            deployment_id, deployment["project_id"], payload.inputs, idempotency_key
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/projects/{project_id}/predictions")
+def list_foundry_predictions(project_id: str, deployment_id: str | None = None, limit: int = 100, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
+    try:
+        return {"items": foundry_deployments_service.list_inference_requests(project_id, deployment_id, limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/projects/{project_id}/predictions/{request_id}")
+def get_foundry_prediction(project_id: str, request_id: str, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
+    result = foundry_deployments_service.get_project_inference_request(project_id, request_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Inference request not found")
+    return result
+
+
+@router.post("/foundry/workers/inference/requests/claim")
+def claim_foundry_inference_request(
+    payload: FoundryInferenceWorkerClaimRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_deployments_service.claim_next_inference(
+            payload.worker_id, [item.model_dump() for item in payload.capabilities], payload.lease_seconds
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/foundry/workers/inference/requests/recover-expired")
+def recover_foundry_inference_requests(
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    return foundry_deployments_service.recover_expired_inference()
+
+
+@router.get("/foundry/workers/inference/requests/{request_id}/context")
+def get_foundry_inference_worker_context(
+    request_id: str,
+    worker_id: str,
+    lease_token: str = Header(..., alias="X-PolyGen-Lease-Token"),
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        request = foundry_deployments_service.get_leased_inference_context(request_id, worker_id, lease_token)
+        deployment = foundry_deployments_service.get_deployment(request["deployment_id"])
+        if deployment is None:
+            raise LookupError("Model deployment not found")
+        model = foundry_service.get_model(request["model_id"])
+        if model is None:
+            raise LookupError("Foundry model not found")
+        versions = foundry_service.list_model_versions(request["model_id"]) or []
+        version = next((item for item in versions if item["id"] == request["version_id"]), None)
+        if version is None:
+            raise LookupError("Model version not found")
+        artifact = foundry_artifacts_service.verify_registered_artifact(request["project_id"], request["artifact_id"] if "artifact_id" in request else deployment["artifact_id"])
+        if artifact.get("status") != "verified" or artifact.get("uri") != deployment["artifact_uri"]:
+            raise ValueError("Deployment artifact failed integrity verification")
+        download = foundry_artifacts_service.create_verified_download(request["project_id"], deployment["artifact_id"])
+        return {
+            "request": request,
+            "deployment": deployment,
+            "model": model,
+            "version": version,
+            "artifact": download,
+        }
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail="Deployment artifact is unavailable") from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/workers/inference/requests/{request_id}/heartbeat")
+def heartbeat_foundry_inference_request(
+    request_id: str,
+    payload: FoundryInferenceWorkerHeartbeatRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_deployments_service.heartbeat_inference(
+            request_id, payload.worker_id, payload.lease_token, payload.lease_seconds
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/workers/inference/requests/{request_id}/complete")
+def complete_foundry_inference_request(
+    request_id: str,
+    payload: FoundryInferenceWorkerResultRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_deployments_service.complete_inference(
+            request_id, payload.worker_id, payload.lease_token, payload.result
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/foundry/workers/inference/requests/{request_id}/fail")
+def fail_foundry_inference_request(
+    request_id: str,
+    payload: FoundryInferenceWorkerFailRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_deployments_service.fail_inference(
+            request_id, payload.worker_id, payload.lease_token, payload.error
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
