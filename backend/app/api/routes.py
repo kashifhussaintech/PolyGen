@@ -358,8 +358,33 @@ def _require_foundry_worker_token(token):
         raise HTTPException(status_code=401, detail="Invalid Foundry worker token")
 
 
+class FoundryWorkerClaimRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_seconds: int = Field(default=120, ge=30, le=600)
+
+
+class FoundryWorkerHeartbeatRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    lease_seconds: int = Field(default=120, ge=30, le=600)
+
+
+class FoundryWorkerCompleteRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    metrics: dict
+    artifact_uri: str | None = Field(default=None, max_length=1000)
+
+
+class FoundryWorkerFailRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    error: str = Field(min_length=1, max_length=2000)
+
+
 class FoundryWorkerEventRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
     level: Literal["info", "warning", "error"] = "info"
     message: str = Field(min_length=1, max_length=2000)
     metadata: dict = Field(default_factory=dict)
@@ -367,12 +392,14 @@ class FoundryWorkerEventRequest(BaseModel):
 
 class FoundryWorkerMetricsRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
     step: int = Field(strict=True, ge=0, le=1_000_000_000)
     metrics: dict
 
 
 class FoundryWorkerCheckpointRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
     name: str = Field(min_length=1, max_length=120)
     step: int = Field(ge=0, le=1_000_000_000)
     artifact_uri: str = Field(min_length=1, max_length=1000)
@@ -388,7 +415,8 @@ def record_foundry_run_event(
     _require_foundry_worker_token(worker_token)
     try:
         return foundry_tracking_service.record_event(
-            run_id, payload.worker_id, payload.level, payload.message, payload.metadata
+            run_id, payload.worker_id, payload.level, payload.message, payload.metadata,
+            lease_token=payload.lease_token,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -407,7 +435,8 @@ def record_foundry_run_metrics(
     _require_foundry_worker_token(worker_token)
     try:
         return foundry_tracking_service.record_metrics(
-            run_id, payload.worker_id, payload.step, payload.metrics
+            run_id, payload.worker_id, payload.step, payload.metrics,
+            lease_token=payload.lease_token,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -427,7 +456,7 @@ def record_foundry_run_checkpoint(
     try:
         return foundry_tracking_service.record_checkpoint(
             run_id, payload.worker_id, payload.name, payload.step,
-            payload.artifact_uri, payload.metrics
+            payload.artifact_uri, payload.metrics, lease_token=payload.lease_token,
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -447,3 +476,123 @@ def get_foundry_run_tracking(run_id: str, limit: int = 100, user=Depends(get_cur
     if result is None:
         raise HTTPException(status_code=404, detail="Foundry experiment run not found")
     return result
+
+
+# ---------------------------------------------------------------------------
+# Day 07: lease-aware worker execution API.
+class FoundryWorkerCancelAckRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+
+
+@router.post("/foundry/workers/runs/claim")
+def claim_foundry_run(
+    payload: FoundryWorkerClaimRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_runs_service.claim_next_run(payload.worker_id, payload.lease_seconds)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/foundry/workers/runs/recover-expired")
+def recover_expired_foundry_runs(
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    return foundry_runs_service.recover_expired_runs()
+
+
+@router.post("/foundry/runs/{run_id}/heartbeat")
+def heartbeat_foundry_run(
+    run_id: str,
+    payload: FoundryWorkerHeartbeatRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_runs_service.heartbeat_run(
+            run_id, payload.worker_id, payload.lease_token, payload.lease_seconds
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.get("/foundry/runs/{run_id}/cancellation")
+def get_foundry_run_cancellation(
+    run_id: str,
+    worker_id: str,
+    lease_token: str,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return {"cancel_requested": foundry_runs_service.is_cancel_requested(run_id, worker_id, lease_token)}
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/cancelled")
+def acknowledge_foundry_run_cancellation(
+    run_id: str,
+    payload: FoundryWorkerCancelAckRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_runs_service.acknowledge_cancel(run_id, payload.worker_id, payload.lease_token)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/complete")
+def complete_foundry_run(
+    run_id: str,
+    payload: FoundryWorkerCompleteRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_runs_service.complete_run(
+            run_id, payload.worker_id, payload.metrics, payload.artifact_uri,
+            lease_token=payload.lease_token,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/fail")
+def fail_foundry_run(
+    run_id: str,
+    payload: FoundryWorkerFailRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        return foundry_runs_service.fail_run(
+            run_id, payload.worker_id, payload.error, lease_token=payload.lease_token
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
