@@ -57,7 +57,8 @@ def _connect():
             lease_token TEXT,
             lease_expires_at TEXT,
             heartbeat_at TEXT,
-            cancel_requested INTEGER NOT NULL DEFAULT 0
+            cancel_requested INTEGER NOT NULL DEFAULT 0,
+            idempotency_key TEXT
         )
     """)
     existing_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_experiment_runs)").fetchall()}
@@ -66,6 +67,7 @@ def _connect():
         "lease_expires_at": "TEXT",
         "heartbeat_at": "TEXT",
         "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
+        "idempotency_key": "TEXT",
     }
     for column, definition in migrations.items():
         if column not in existing_columns:
@@ -82,6 +84,11 @@ def _connect():
         CREATE INDEX IF NOT EXISTS idx_foundry_runs_project_created
         ON foundry_experiment_runs(project_id, created_at)
     """)
+    con.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_foundry_run_idempotency
+        ON foundry_experiment_runs(idempotency_key)
+        WHERE idempotency_key IS NOT NULL
+    """)
     return con
 
 
@@ -95,6 +102,7 @@ def _decode(row):
     # Lease tokens are returned only once by claim_next_run, never by ordinary
     # user-facing run reads.
     item.pop("lease_token", None)
+    item.pop("idempotency_key", None)
     item["cancel_requested"] = bool(item.get("cancel_requested", 0))
     return item
 
@@ -113,7 +121,7 @@ def _encode_object(value, label):
     return encoded
 
 
-def create_run(*, model_id, dataset_id, parameters=None):
+def create_run(*, model_id, dataset_id, parameters=None, idempotency_key=None):
     model = foundry_service.get_model(model_id)
     if model is None:
         raise LookupError("Foundry model not found")
@@ -126,17 +134,48 @@ def create_run(*, model_id, dataset_id, parameters=None):
         raise ValueError("Dataset must pass validation before it can be used for an experiment")
     if model.get("lifecycle_status") == "archived":
         raise ValueError("Archived models cannot start experiments")
+    if idempotency_key is not None:
+        if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 160:
+            raise ValueError("Idempotency key must contain 1 to 160 characters")
 
     encoded_parameters = _encode_object(parameters if parameters is not None else {}, "Run parameters")
     now, run_id = _now(), str(uuid.uuid4())
-    with _connect() as con:
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        if idempotency_key:
+            existing = con.execute(
+                "SELECT * FROM foundry_experiment_runs WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if existing is not None:
+                if existing["model_id"] != model_id or existing["dataset_id"] != dataset_id:
+                    raise ValueError("Idempotency key was already used for a different experiment")
+                con.commit()
+                return _decode(existing)
         con.execute(
             """INSERT INTO foundry_experiment_runs
                (id, project_id, model_id, dataset_id, status, parameters_json,
-                created_at, updated_at)
-               VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)""",
-            (run_id, model["project_id"], model_id, dataset_id, encoded_parameters, now, now),
+                created_at, updated_at, idempotency_key)
+               VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
+            (run_id, model["project_id"], model_id, dataset_id, encoded_parameters, now, now, idempotency_key),
         )
+        con.commit()
+    except sqlite3.IntegrityError:
+        con.rollback()
+        if idempotency_key:
+            existing = con.execute(
+                "SELECT * FROM foundry_experiment_runs WHERE idempotency_key=?",
+                (idempotency_key,),
+            ).fetchone()
+            if existing is not None and existing["model_id"] == model_id and existing["dataset_id"] == dataset_id:
+                return _decode(existing)
+        raise ValueError("Experiment run idempotency key conflicts with an existing run")
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     return get_run(run_id)
 
 
