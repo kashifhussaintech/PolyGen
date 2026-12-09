@@ -658,7 +658,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             <Play size={14} /> Queue experiment
           </button>
         </form>
-        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted in the queue. A compute worker / training adapter is not configured yet, so queued runs will not start training until that integration is deployed.</div>
+        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted. The remote worker currently supports scikit-learn classification and regression; other frameworks remain queued until a matching adapter is deployed and connected.</div>
         {runs.length === 0 ? (
           <div className="foundry-empty-inline">No experiments queued for this workspace.</div>
         ) : (
