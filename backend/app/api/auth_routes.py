@@ -80,5 +80,8 @@ def me(user=Depends(get_current_user)):
 
 @router.post("/logout")
 def logout(payload: RefreshRequest, user=Depends(get_current_user)):
-    del user
-    return {"revoked": auth_service.revoke_refresh_token(payload.refresh_token)}
+    return {
+        "revoked": auth_service.revoke_refresh_token_for_user(
+            payload.refresh_token, user["id"]
+        )
+    }
