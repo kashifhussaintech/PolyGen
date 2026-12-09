@@ -13,10 +13,16 @@ encoding, a random forest model, and weighted classification or regression
 metrics. The worker saves a model.joblib bundle with its preprocessing
 pipeline and metadata.
 
-This adapter does not fine-tune transformer/LLM, vision, diffusion, Shap-E or
-audio models. Those require separate framework-specific adapters and worker
-images. The claim request advertises only scikit-learn, classification,
-and regression, so this worker will not claim other model families.
+An optional Hugging Face Transformers adapter performs real text-classification
+fine-tuning. It supports configurable text/target columns, a train/validation
+split, weighted F1 and accuracy, and uses CUDA automatically when the installed
+PyTorch build detects a compatible GPU. Install worker/requirements-transformers.txt
+to enable it. The worker advertises this capability only when both torch and
+transformers are installed.
+
+Vision, diffusion, Shap-E, audio and general LLM fine-tuning still need additional
+framework-specific adapters and worker images; the worker will not claim those
+model families.
 
 ## Backend configuration
 
@@ -47,6 +53,9 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 pip install -r requirements.txt
+# Optional: enable Hugging Face Transformers text classification.
+# Use a remote machine with a compatible CUDA PyTorch build for GPU training.
+# pip install -r requirements-transformers.txt
 $env:POLYGEN_API_BASE_URL = "https://YOUR_API_HOST/api"
 $env:POLYGEN_WORKER_TOKEN = "YOUR_WORKER_SECRET"
 $env:POLYGEN_WORKER_ID = "tabular-worker-01"
@@ -73,9 +82,13 @@ For Linux, activate .venv/bin/activate and use the same environment variables.
    (0.1–0.4), random_state, n_estimators (10–1000), max_depth (1–80 or
    null), and min_samples_leaf (1–100).
 5. The worker claims the run with a random expiring lease, renews it, downloads
-   the run-scoped dataset, verifies its SHA-256, trains, records metrics, uploads
-   a model artifact through a short-lived R2 presigned URL, and asks the API to
-   stream and verify the uploaded bytes before marking the run succeeded.
+   the run-scoped dataset, verifies its SHA-256, trains with the matching adapter,
+   records metrics, uploads a model artifact through a short-lived R2 presigned
+   URL, and asks the API to stream and verify the uploaded bytes before marking
+   the run succeeded.
+6. After a successful run, use Foundry's Promote version action to create an
+   immutable model version linked to the verified artifact, source run and
+   evaluation metrics. Promotion is not a live inference deployment.
 
 ## Operational behavior
 
@@ -93,15 +106,25 @@ For Linux, activate .venv/bin/activate and use the same environment variables.
   lower 20 MB dataset limit.
 - A verified upload that is cancelled before run completion remains an
   unpromoted artifact; garbage collection is a separate maintenance task.
+- The same worker process polls automation runs, recovers expired automation
+  leases and ticks due schedules. It executes only the validated, allowlisted
+  workflow actions shipped by the backend.
 
 ## Security and production notes
 
-The current authentication foundation uses bearer access tokens in browser
-session storage and rotating refresh tokens. For internet-facing production,
-migrate browser sessions to Secure, HttpOnly, SameSite cookies with CSRF
-protection; add email verification, sign-in rate limits, MFA/SSO, audit logging,
-secret rotation, and account recovery. Keep worker credentials in a secret
-manager, not a worker .env committed to source control.
+The current authentication foundation uses short-lived bearer access tokens,
+rotating refresh tokens and database-backed sign-in/registration rate limits.
+For internet-facing production, move refresh sessions to Secure, HttpOnly,
+SameSite cookies with CSRF protection; add email verification, MFA/SSO,
+audit logging, secret rotation and account recovery. Keep worker credentials
+in a secret manager, not a worker .env committed to source control.
+
+AI automation planning defaults to local Ollama at
+http://127.0.0.1:11434/v1 with qwen2.5:1.5b. Configure
+POLYGEN_AUTOMATION_LLM_BASE_URL, POLYGEN_AUTOMATION_LLM_MODEL and optionally
+POLYGEN_AUTOMATION_LLM_API_KEY for a hosted OpenAI-compatible endpoint. The
+model produces a proposal only; a project editor reviews and saves it. A
+running worker polls queued manual/event runs and scheduled workflows.
 
 The current metadata database uses SQLite WAL and is suitable for local/small
 deployments. Use PostgreSQL with a proper migration layer before horizontal
