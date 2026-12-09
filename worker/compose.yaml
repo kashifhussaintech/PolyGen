@@ -43,6 +43,8 @@ services:
       POLYGEN_WORKER_LEASE_SECONDS: ${POLYGEN_WORKER_LEASE_SECONDS:-300}
       POLYGEN_WORKER_POLL_SECONDS: ${POLYGEN_WORKER_POLL_SECONDS:-5}
       HF_TOKEN: ${HF_TOKEN:-}
+      HF_HOME: /tmp/huggingface
+      TRANSFORMERS_CACHE: /tmp/huggingface/transformers
     gpus: all
     read_only: true
     tmpfs:
