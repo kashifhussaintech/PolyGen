@@ -80,3 +80,26 @@ def test_login_uses_normalized_email_and_verifies_password(monkeypatch, tmp_path
     assert tokens["user"]["email"] == "casesensitive@example.test"
     with pytest.raises(PermissionError, match="Invalid email or password"):
         auth.login_user("casesensitive@example.test", "incorrect-password")
+
+
+
+def test_missing_dataset_and_run_resources_return_not_found(tmp_path, monkeypatch):
+    from app.services import foundry_datasets, foundry_runs
+
+    database = tmp_path / "missing-resources.db"
+    for service in (auth, foundry, tenancy, foundry_datasets, foundry_runs):
+        monkeypatch.setattr(service, "DATABASE_PATH", database)
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+
+    tokens = auth.register_user(
+        "resource-lookup@example.test",
+        "PolyGen-test-password-123!",
+        "Resource Lookup",
+    )
+    project = foundry.create_project("Resource lookup project")
+    tenancy.grant_project_role(project["id"], tokens["user"]["id"], "owner")
+
+    with pytest.raises(LookupError, match="dataset"):
+        tenancy.require_dataset_role("missing-dataset", tokens["user"]["id"], "viewer")
+    with pytest.raises(LookupError, match="experiment run"):
+        tenancy.require_run_role("missing-run", tokens["user"]["id"], "viewer")
