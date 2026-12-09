@@ -217,3 +217,47 @@ def test_worker_completion_rechecks_verified_artifact_bytes(monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "succeeded"
     assert verification_calls == [("project-123", "run-123", "artifact-123", "worker-a")]
+
+
+def test_worker_run_claim_requires_explicit_capabilities(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "worker-secret-for-claim-tests")
+    response = client.post(
+        "/api/foundry/workers/runs/claim",
+        headers={"X-PolyGen-Worker-Token": "worker-secret-for-claim-tests"},
+        json={"worker_id": "worker-test"},
+    )
+    assert response.status_code == 422
+
+
+def test_worker_run_claim_passes_declared_capabilities(monkeypatch):
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "worker-secret-for-claim-tests")
+    seen = {}
+    monkeypatch.setattr(
+        routes.foundry_runs_service,
+        "claim_next_run",
+        lambda worker_id, lease_seconds, frameworks, task_types: seen.update({
+            "worker_id": worker_id,
+            "lease_seconds": lease_seconds,
+            "frameworks": frameworks,
+            "task_types": task_types,
+        }) or None,
+    )
+    response = client.post(
+        "/api/foundry/workers/runs/claim",
+        headers={"X-PolyGen-Worker-Token": "worker-secret-for-claim-tests"},
+        json={
+            "worker_id": "sklearn-worker",
+            "lease_seconds": 120,
+            "frameworks": ["scikit-learn"],
+            "task_types": ["classification", "regression"],
+        },
+    )
+    assert response.status_code == 200
+    assert seen == {
+        "worker_id": "sklearn-worker",
+        "lease_seconds": 120,
+        "frameworks": ["scikit-learn"],
+        "task_types": ["classification", "regression"],
+    }
