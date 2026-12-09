@@ -58,6 +58,8 @@ def get_project_role(project_id, user_id):
 def require_project_role(project_id, user_id, minimum="viewer"):
     if minimum not in ROLE_LEVEL:
         raise ValueError("Unsupported minimum role")
+    if foundry_service.get_project(project_id) is None:
+        raise LookupError("Foundry project not found")
     actual = get_project_role(project_id, user_id)
     if actual is None or ROLE_LEVEL[actual] < ROLE_LEVEL[minimum]:
         raise PermissionError("You do not have permission to access this project")
