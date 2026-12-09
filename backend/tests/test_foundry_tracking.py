@@ -52,7 +52,7 @@ def test_tracking_rejects_non_owner_and_completed_runs(tracked_run):
     with pytest.raises(PermissionError):
         foundry_tracking.record_event(run["id"], "other-worker", "info", "nope")
     foundry_runs.complete_run(run["id"], "worker-a", {"accuracy": 0.8}, lease_token=lease_token)
-    with pytest.raises(ValueError, match="Only running"):
+    with pytest.raises(PermissionError, match="lease token"):
         foundry_tracking.record_event(run["id"], "worker-a", "info", "too late", lease_token=lease_token)
 
 
