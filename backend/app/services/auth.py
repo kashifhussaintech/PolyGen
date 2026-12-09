@@ -51,6 +51,16 @@ def _connect():
         )
     """)
     con.execute("CREATE INDEX IF NOT EXISTS idx_auth_refresh_user ON auth_refresh_sessions(user_id)")
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS auth_rate_limits (
+            key_hash TEXT PRIMARY KEY,
+            window_started_at INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            blocked_until INTEGER NOT NULL DEFAULT 0,
+            updated_at INTEGER NOT NULL
+        )
+    """)
+    con.execute("CREATE INDEX IF NOT EXISTS idx_auth_rate_limit_blocked ON auth_rate_limits(blocked_until)")
     return con
 
 
@@ -269,3 +279,81 @@ def revoke_refresh_token(refresh_token):
             (_now(), token_hash),
         ).rowcount
     return changed == 1
+
+
+def _rate_key(identity):
+    if not isinstance(identity, str) or not identity.strip():
+        raise ValueError("Rate-limit identity is required")
+    return hashlib.sha256(identity.strip().lower().encode("utf-8")).hexdigest()
+
+
+def check_rate_limit(identity):
+    key_hash = _rate_key(identity)
+    now = _now()
+    with _connection() as con:
+        row = con.execute(
+            "SELECT blocked_until FROM auth_rate_limits WHERE key_hash=?",
+            (key_hash,),
+        ).fetchone()
+    if row and row["blocked_until"] > now:
+        retry_after = row["blocked_until"] - now
+        raise PermissionError(f"Too many attempts. Try again in {retry_after} seconds.")
+
+
+def record_rate_limit_failure(identity, max_attempts=10, window_seconds=900, block_seconds=900):
+    if not 1 <= max_attempts <= 100 or not 1 <= window_seconds <= 86400 or not 1 <= block_seconds <= 86400:
+        raise ValueError("Invalid rate-limit policy")
+    key_hash = _rate_key(identity)
+    now = _now()
+    with _connection() as con:
+        row = con.execute(
+            "SELECT * FROM auth_rate_limits WHERE key_hash=?",
+            (key_hash,),
+        ).fetchone()
+        if row is None or now - row["window_started_at"] >= window_seconds:
+            started, attempts, blocked = now, 1, 0
+        else:
+            started = row["window_started_at"]
+            attempts = row["attempts"] + 1
+            blocked = max(row["blocked_until"], now + block_seconds if attempts >= max_attempts else 0)
+        con.execute(
+            """INSERT INTO auth_rate_limits(key_hash,window_started_at,attempts,blocked_until,updated_at)
+               VALUES(?,?,?,?,?)
+               ON CONFLICT(key_hash) DO UPDATE SET window_started_at=excluded.window_started_at,
+                   attempts=excluded.attempts, blocked_until=excluded.blocked_until, updated_at=excluded.updated_at""",
+            (key_hash, started, attempts, blocked, now),
+        )
+    if blocked > now:
+        raise PermissionError(f"Too many attempts. Try again in {blocked - now} seconds.")
+
+
+def consume_rate_limit(identity, max_attempts=5, window_seconds=3600):
+    """Count a request before an expensive or abuse-prone operation."""
+    if not 1 <= max_attempts <= 100 or not 1 <= window_seconds <= 86400:
+        raise ValueError("Invalid rate-limit policy")
+    key_hash = _rate_key(identity)
+    now = _now()
+    with _connection() as con:
+        row = con.execute("SELECT * FROM auth_rate_limits WHERE key_hash=?", (key_hash,)).fetchone()
+        if row and row["blocked_until"] > now:
+            raise PermissionError(f"Too many attempts. Try again in {row['blocked_until'] - now} seconds.")
+        if row is None or now - row["window_started_at"] >= window_seconds:
+            started, attempts = now, 1
+        else:
+            started, attempts = row["window_started_at"], row["attempts"] + 1
+        blocked = now + window_seconds if attempts > max_attempts else 0
+        con.execute(
+            """INSERT INTO auth_rate_limits(key_hash,window_started_at,attempts,blocked_until,updated_at)
+               VALUES(?,?,?,?,?)
+               ON CONFLICT(key_hash) DO UPDATE SET window_started_at=excluded.window_started_at,
+                   attempts=excluded.attempts, blocked_until=excluded.blocked_until, updated_at=excluded.updated_at""",
+            (key_hash, started, attempts, blocked, now),
+        )
+        if blocked > now:
+            raise PermissionError(f"Too many attempts. Try again in {blocked - now} seconds.")
+
+
+def clear_rate_limit(identity):
+    key_hash = _rate_key(identity)
+    with _connection() as con:
+        con.execute("DELETE FROM auth_rate_limits WHERE key_hash=?", (key_hash,))
