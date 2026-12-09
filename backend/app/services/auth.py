@@ -251,7 +251,11 @@ def refresh_tokens(refresh_token):
     try:
         con.execute("BEGIN IMMEDIATE")
         row = con.execute(
-            "SELECT * FROM auth_refresh_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+            """SELECT sessions.*
+               FROM auth_refresh_sessions AS sessions
+               JOIN auth_users AS users ON users.id=sessions.user_id
+               WHERE sessions.token_hash=? AND sessions.revoked_at IS NULL
+                 AND sessions.expires_at>? AND users.status='active'""",
             (token_hash, now),
         ).fetchone()
         if row is None:
