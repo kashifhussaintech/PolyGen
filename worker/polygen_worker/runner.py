@@ -159,7 +159,7 @@ def run_worker(
     once: bool = False,
 ):
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
-    last_schedule_tick = 0.0
+    last_schedule_tick = None
     supported_frameworks = ["scikit-learn"]
     supported_tasks = ["classification", "regression"]
     if find_spec("torch") is not None and find_spec("transformers") is not None:
@@ -176,7 +176,7 @@ def run_worker(
                 client.recover_expired_automation_runs()
 
                 now = time.monotonic()
-                if now - last_schedule_tick >= 60:
+                if last_schedule_tick is None or now - last_schedule_tick >= 60:
                     client.tick_automation_schedules()
                     last_schedule_tick = now
 
