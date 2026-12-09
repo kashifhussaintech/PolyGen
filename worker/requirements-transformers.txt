@@ -1,0 +1,6 @@
+# Optional Hugging Face Transformers text-classification adapter.
+# Install into a dedicated remote worker environment; do not install on the
+# PolyGen API host or the user's Intel UHD laptop.
+torch>=2.4,<3
+transformers>=4.45,<5
+safetensors>=0.4,<1
