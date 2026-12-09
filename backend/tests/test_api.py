@@ -158,7 +158,7 @@ def test_foundry_model_list_requires_project_id_and_authentication():
     assert response.status_code == 401
 
 
-def test_worker_cannot_complete_run_without_verified_artifact(monkeypatch):
+def test_worker_completion_requires_artifact_id(monkeypatch):
     import app.api.routes as routes
     monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "configured-worker-secret")
     response = client.post(
@@ -171,7 +171,9 @@ def test_worker_cannot_complete_run_without_verified_artifact(monkeypatch):
         },
     )
     assert response.status_code == 422
-    assert "verified model artifact" in response.json()["detail"]
+    error = response.json()["detail"][0]
+    assert error["loc"] == ["body", "artifact_id"]
+    assert error["type"] == "missing"
 
 
 def test_worker_completion_rechecks_verified_artifact_bytes(monkeypatch):
