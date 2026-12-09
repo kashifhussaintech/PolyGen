@@ -251,6 +251,16 @@ def is_cancel_requested(run_id, worker_id, lease_token):
         con.close()
 
 
+def get_leased_run(run_id, worker_id, lease_token):
+    """Return a run only to the worker holding its current lease."""
+    con = _connect()
+    try:
+        _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
+    finally:
+        con.close()
+    return get_run(run_id)
+
+
 def acknowledge_cancel(run_id, worker_id, lease_token):
     now = _now()
     con = _connect()
