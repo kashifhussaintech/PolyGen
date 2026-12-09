@@ -213,7 +213,7 @@ def _validate_lease_seconds(lease_seconds):
         raise ValueError(f"Lease duration must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS} seconds")
 
 
-def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=None, task_types=None):
+def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=None, task_types=None, capabilities=None):
     worker_id = (worker_id or "").strip()
     if not worker_id or len(worker_id) > MAX_WORKER_ID_LENGTH:
         raise ValueError("Worker ID is required and must be at most 120 characters")
@@ -228,17 +228,34 @@ def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=No
         con.execute("BEGIN IMMEDIATE")
         clauses = ["r.status='queued'"]
         values = []
-        for column, supported in (("m.framework", frameworks), ("m.task_type", task_types)):
-            if supported is not None:
-                if not isinstance(supported, (list, tuple)) or len(supported) > 20:
-                    raise ValueError("Worker capabilities must be lists of at most 20 values")
-                normalized = [str(item).strip() for item in supported]
-                if any(not item or len(item) > 80 for item in normalized):
-                    raise ValueError("Worker capability values must contain 1 to 80 characters")
-                if not normalized:
-                    return None
-                clauses.append(column + " IN (" + ",".join("?" for _ in normalized) + ")")
-                values.extend(normalized)
+        if capabilities is not None:
+            if not isinstance(capabilities, (list, tuple)) or not 1 <= len(capabilities) <= 20:
+                raise ValueError("Worker capabilities must contain 1 to 20 framework/task pairs")
+            pairs = []
+            for item in capabilities:
+                if not isinstance(item, dict):
+                    raise ValueError("Each worker capability must contain framework and task_type")
+                framework = item.get("framework")
+                task_type = item.get("task_type")
+                if not isinstance(framework, str) or not framework.strip() or len(framework) > 80:
+                    raise ValueError("Worker capability framework must contain 1 to 80 characters")
+                if not isinstance(task_type, str) or not task_type.strip() or len(task_type) > 80:
+                    raise ValueError("Worker capability task_type must contain 1 to 80 characters")
+                pairs.append("(m.framework=? AND m.task_type=?)")
+                values.extend((framework.strip(), task_type.strip()))
+            clauses.append("(" + " OR ".join(pairs) + ")")
+        else:
+            for column, supported in (("m.framework", frameworks), ("m.task_type", task_types)):
+                if supported is not None:
+                    if not isinstance(supported, (list, tuple)) or len(supported) > 20:
+                        raise ValueError("Worker capabilities must be lists of at most 20 values")
+                    normalized = [str(item).strip() for item in supported]
+                    if any(not item or len(item) > 80 for item in normalized):
+                        raise ValueError("Worker capability values must contain 1 to 80 characters")
+                    if not normalized:
+                        return None
+                    clauses.append(column + " IN (" + ",".join("?" for _ in normalized) + ")")
+                    values.extend(normalized)
         query = (
             "SELECT r.id FROM foundry_experiment_runs r "
             "JOIN foundry_models m ON m.id=r.model_id "
