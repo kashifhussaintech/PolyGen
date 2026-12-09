@@ -35,11 +35,15 @@ def _connect():
             framework TEXT NOT NULL,
             task_type TEXT NOT NULL,
             status TEXT NOT NULL CHECK(status IN ('active','replaced','disabled','failed')),
+            notes TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             UNIQUE(model_id, version_id)
         )
     """)
+    deployment_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_deployments)").fetchall()}
+    if "notes" not in deployment_columns:
+        con.execute("ALTER TABLE foundry_deployments ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
     con.execute("""
         CREATE UNIQUE INDEX IF NOT EXISTS idx_foundry_deployments_one_active
         ON foundry_deployments(model_id) WHERE status='active'
@@ -137,7 +141,7 @@ def _lease_seconds(value):
         raise ValueError(f"Lease duration must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS} seconds")
 
 
-def create_deployment(project_id, model, version, artifact):
+def create_deployment(project_id, model, version, artifact, notes=''):
     if not project_id or model.get("project_id") != project_id:
         raise ValueError("Model does not belong to the selected project")
     if not version or version.get("model_id") != model.get("id"):
@@ -148,6 +152,8 @@ def create_deployment(project_id, model, version, artifact):
         raise ValueError("Verified artifact does not match the selected model version")
     if artifact.get("status") != "verified":
         raise ValueError("Artifact must be verified before deployment")
+    if not isinstance(notes, str) or len(notes) > 1000:
+        raise ValueError("Deployment notes must be at most 1000 characters")
 
     now = _now()
     deployment_id = str(uuid.uuid4())
@@ -166,16 +172,29 @@ def create_deployment(project_id, model, version, artifact):
                WHERE model_id=? AND status='active'""",
             (now, model["id"]),
         )
-        con.execute(
-            """INSERT INTO foundry_deployments(
-                id,project_id,model_id,version_id,version,artifact_id,artifact_uri,
-                framework,task_type,status,created_at,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?)""",
-            (
-                deployment_id, project_id, model["id"], version["id"], version["version"],
-                artifact["id"], artifact["uri"], model["framework"], model["task_type"], now, now,
-            ),
-        )
+        if existing is not None:
+            con.execute(
+                """UPDATE foundry_deployments SET project_id=?,version=?,artifact_id=?,
+                   artifact_uri=?,framework=?,task_type=?,status='active',notes=?,updated_at=?
+                   WHERE id=?""",
+                (
+                    project_id, version["version"], artifact["id"], artifact["uri"],
+                    model["framework"], model["task_type"], notes.strip(), now, existing["id"],
+                ),
+            )
+            deployment_id = existing["id"]
+        else:
+            con.execute(
+                """INSERT INTO foundry_deployments(
+                    id,project_id,model_id,version_id,version,artifact_id,artifact_uri,
+                    framework,task_type,status,notes,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?)""",
+                (
+                    deployment_id, project_id, model["id"], version["id"], version["version"],
+                    artifact["id"], artifact["uri"], model["framework"], model["task_type"],
+                    notes.strip(), now, now,
+                ),
+            )
         row = con.execute("SELECT * FROM foundry_deployments WHERE id=?", (deployment_id,)).fetchone()
         con.commit()
         return dict(row)
