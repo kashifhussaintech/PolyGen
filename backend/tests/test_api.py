@@ -51,3 +51,43 @@ def test_asset_path_rejects_traversal():
     import pytest
     with pytest.raises(ValueError):
         get_asset_path("../secrets.txt")
+
+
+def test_foundry_run_api_queues_and_lists(monkeypatch):
+    import app.api.routes as routes
+
+    queued = {
+        "id": "run-123",
+        "model_id": "model-123",
+        "dataset_id": "dataset-123",
+        "status": "queued",
+        "parameters": {"epochs": 2},
+    }
+    monkeypatch.setattr(routes.foundry_runs_service, "create_run", lambda **kwargs: queued)
+    monkeypatch.setattr(routes.foundry_runs_service, "list_runs", lambda **kwargs: [queued])
+
+    created = client.post(
+        "/api/foundry/runs",
+        json={"model_id": "model-123", "dataset_id": "dataset-123", "parameters": {"epochs": 2}},
+    )
+    assert created.status_code == 202
+    assert created.json()["status"] == "queued"
+
+    listed = client.get("/api/foundry/runs?status=queued")
+    assert listed.status_code == 200
+    assert listed.json()["items"][0]["id"] == "run-123"
+
+
+def test_foundry_run_api_cancel_maps_missing_and_running(monkeypatch):
+    import app.api.routes as routes
+
+    monkeypatch.setattr(routes.foundry_runs_service, "cancel_run", lambda run_id: None)
+    missing = client.post("/api/foundry/runs/missing/cancel")
+    assert missing.status_code == 404
+
+    def running_run(_):
+        raise ValueError("Only queued experiments can be cancelled")
+
+    monkeypatch.setattr(routes.foundry_runs_service, "cancel_run", running_run)
+    conflict = client.post("/api/foundry/runs/run-123/cancel")
+    assert conflict.status_code == 409
