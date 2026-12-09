@@ -92,7 +92,7 @@ def test_upload_rejects_malformed_jsonl_without_persisting(foundry_client):
     )
     assert response.status_code == 422
     assert "line 2" in response.json()["detail"]
-    assert client.get("/api/foundry/datasets").json()["items"] == []
+    assert client.get("/api/foundry/datasets", params={"project_id": project["id"]}).json()["items"] == []
 
 
 def test_upload_requires_existing_project(foundry_client):
