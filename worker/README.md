@@ -95,9 +95,10 @@ host. Stop with docker compose down from the same directory.
 
 
 Use Python 3.11 or 3.12 on a remote Linux/Windows worker with adequate memory.
-For the current 20 MB dataset limit, start with 2–4 CPU cores and 4–8 GB RAM.
-GPU is not used by this first scikit-learn adapter; it is intended as a working
-remote execution baseline and a contract for future GPU adapters.
+For the current 20 MB dataset limit, start with 2–4 CPU cores and 4–8 GB RAM
+for the scikit-learn profile. The Transformers and QLoRA adapters require
+separately provisioned compute; QLoRA requires a compatible NVIDIA CUDA GPU.
+Do not install GPU dependencies on the Intel UHD 620 development laptop.
 
 From the repository root:
 
