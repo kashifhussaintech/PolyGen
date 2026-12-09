@@ -377,8 +377,8 @@ def _require_foundry_worker_token(token):
 class FoundryWorkerClaimRequest(BaseModel):
     worker_id: str = Field(min_length=1, max_length=120)
     lease_seconds: int = Field(default=120, ge=30, le=600)
-    frameworks: list[str] = Field(default_factory=list, max_length=20)
-    task_types: list[str] = Field(default_factory=list, max_length=20)
+    frameworks: list[str] = Field(min_length=1, max_length=20)
+    task_types: list[str] = Field(min_length=1, max_length=20)
 
 
 class FoundryWorkerHeartbeatRequest(BaseModel):
@@ -511,7 +511,7 @@ def claim_foundry_run(
 ):
     _require_foundry_worker_token(worker_token)
     try:
-        return foundry_runs_service.claim_next_run(payload.worker_id, payload.lease_seconds, payload.frameworks or None, payload.task_types or None)
+        return foundry_runs_service.claim_next_run(payload.worker_id, payload.lease_seconds, payload.frameworks, payload.task_types)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
