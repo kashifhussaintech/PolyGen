@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
@@ -100,6 +100,8 @@ def download_asset(asset_id: str):
 # start training; training jobs will be added through a separate worker engine.
 from typing import Literal
 from app.services import foundry as foundry_service
+from app.services import tenancy
+from app.core.security import get_current_user, require_project_access, require_model_access, require_dataset_access, require_run_access
 
 
 class FoundryProjectRequest(BaseModel):
@@ -133,20 +135,23 @@ def get_foundry_catalog():
 
 
 @router.post("/foundry/projects", status_code=201)
-def create_foundry_project(payload: FoundryProjectRequest):
+def create_foundry_project(payload: FoundryProjectRequest, user=Depends(get_current_user)):
     try:
-        return foundry_service.create_project(payload.name, payload.description)
+        project = foundry_service.create_project(payload.name, payload.description)
+        tenancy.grant_project_role(project["id"], user["id"], "owner")
+        return project
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
 
 @router.get("/foundry/projects")
-def get_foundry_projects():
-    return {"items": foundry_service.list_projects()}
+def get_foundry_projects(user=Depends(get_current_user)):
+    return {"items": tenancy.list_user_projects(user["id"])}
 
 
 @router.get("/foundry/projects/{project_id}")
-def get_foundry_project(project_id: str):
+def get_foundry_project(project_id: str, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
     project = foundry_service.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Foundry project not found")
@@ -154,7 +159,10 @@ def get_foundry_project(project_id: str):
 
 
 @router.post("/foundry/models", status_code=201)
-def create_foundry_model(payload: FoundryModelRequest):
+def create_foundry_model(payload: FoundryModelRequest, user=Depends(get_current_user)):
+    if not payload.project_id:
+        raise HTTPException(status_code=422, detail="A project_id is required")
+    require_project_access(payload.project_id, user, "editor")
     try:
         return foundry_service.create_model(**payload.model_dump())
     except LookupError as exc:
@@ -164,12 +172,14 @@ def create_foundry_model(payload: FoundryModelRequest):
 
 
 @router.get("/foundry/models")
-def get_foundry_models(project_id: str | None = None):
+def get_foundry_models(project_id: str, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
     return {"items": foundry_service.list_models(project_id)}
 
 
 @router.get("/foundry/models/{model_id}")
-def get_foundry_model(model_id: str):
+def get_foundry_model(model_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
     model = foundry_service.get_model(model_id)
     if not model:
         raise HTTPException(status_code=404, detail="Foundry model not found")
@@ -177,7 +187,8 @@ def get_foundry_model(model_id: str):
 
 
 @router.patch("/foundry/models/{model_id}")
-def patch_foundry_model(model_id: str, payload: FoundryModelUpdate):
+def patch_foundry_model(model_id: str, payload: FoundryModelUpdate, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "editor")
     try:
         model = foundry_service.update_model(model_id, **payload.model_dump(exclude_unset=True))
     except ValueError as exc:
@@ -188,7 +199,8 @@ def patch_foundry_model(model_id: str, payload: FoundryModelUpdate):
 
 
 @router.post("/foundry/models/{model_id}/versions", status_code=201)
-def create_foundry_model_version(model_id: str, payload: FoundryVersionRequest):
+def create_foundry_model_version(model_id: str, payload: FoundryVersionRequest, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "editor")
     try:
         version = foundry_service.create_model_version(model_id, payload.notes)
     except ValueError as exc:
@@ -199,7 +211,8 @@ def create_foundry_model_version(model_id: str, payload: FoundryVersionRequest):
 
 
 @router.get("/foundry/models/{model_id}/versions")
-def get_foundry_model_versions(model_id: str):
+def get_foundry_model_versions(model_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
     versions = foundry_service.list_model_versions(model_id)
     if versions is None:
         raise HTTPException(status_code=404, detail="Foundry model not found")
@@ -216,7 +229,9 @@ async def upload_foundry_dataset(
     project_id: str = Form(...),
     model_id: str | None = Form(default=None),
     file: UploadFile = File(...),
+    user=Depends(get_current_user),
 ):
+    require_project_access(project_id, user, "editor")
     try:
         content = await file.read(foundry_datasets_service.MAX_DATASET_BYTES + 1)
     finally:
@@ -238,12 +253,14 @@ async def upload_foundry_dataset(
 
 
 @router.get("/foundry/datasets")
-def get_foundry_datasets(project_id: str | None = None):
+def get_foundry_datasets(project_id: str, user=Depends(get_current_user)):
+    require_project_access(project_id, user, "viewer")
     return {"items": foundry_datasets_service.list_datasets(project_id)}
 
 
 @router.get("/foundry/datasets/{dataset_id}/preview")
-def get_foundry_dataset_preview(dataset_id: str, limit: int = 20):
+def get_foundry_dataset_preview(dataset_id: str, limit: int = 20, user=Depends(get_current_user)):
+    require_dataset_access(dataset_id, user, "viewer")
     try:
         preview = foundry_datasets_service.get_dataset_preview(dataset_id, limit)
     except ValueError as exc:
@@ -256,7 +273,8 @@ def get_foundry_dataset_preview(dataset_id: str, limit: int = 20):
 
 
 @router.get("/foundry/datasets/{dataset_id}")
-def get_foundry_dataset(dataset_id: str):
+def get_foundry_dataset(dataset_id: str, user=Depends(get_current_user)):
+    require_dataset_access(dataset_id, user, "viewer")
     dataset = foundry_datasets_service.get_dataset(dataset_id)
     if dataset is None:
         raise HTTPException(status_code=404, detail="Foundry dataset not found")
@@ -276,7 +294,9 @@ class FoundryRunRequest(BaseModel):
 
 
 @router.post("/foundry/runs", status_code=202)
-def create_foundry_run(payload: FoundryRunRequest):
+def create_foundry_run(payload: FoundryRunRequest, user=Depends(get_current_user)):
+    require_model_access(payload.model_id, user, "editor")
+    require_dataset_access(payload.dataset_id, user, "editor")
     try:
         return foundry_runs_service.create_run(**payload.model_dump())
     except LookupError as exc:
@@ -287,11 +307,13 @@ def create_foundry_run(payload: FoundryRunRequest):
 
 @router.get("/foundry/runs")
 def get_foundry_runs(
-    project_id: str | None = None,
+    project_id: str,
     model_id: str | None = None,
     status: str | None = None,
     limit: int = 100,
+    user=Depends(get_current_user),
 ):
+    require_project_access(project_id, user, "viewer")
     try:
         return {
             "items": foundry_runs_service.list_runs(
@@ -303,7 +325,8 @@ def get_foundry_runs(
 
 
 @router.get("/foundry/runs/{run_id}")
-def get_foundry_run(run_id: str):
+def get_foundry_run(run_id: str, user=Depends(get_current_user)):
+    require_run_access(run_id, user, "viewer")
     run = foundry_runs_service.get_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Foundry experiment run not found")
@@ -311,7 +334,8 @@ def get_foundry_run(run_id: str):
 
 
 @router.post("/foundry/runs/{run_id}/cancel")
-def cancel_foundry_run(run_id: str):
+def cancel_foundry_run(run_id: str, user=Depends(get_current_user)):
+    require_run_access(run_id, user, "editor")
     try:
         run = foundry_runs_service.cancel_run(run_id)
     except ValueError as exc:
@@ -414,7 +438,8 @@ def record_foundry_run_checkpoint(
 
 
 @router.get("/foundry/runs/{run_id}/tracking")
-def get_foundry_run_tracking(run_id: str, limit: int = 100):
+def get_foundry_run_tracking(run_id: str, limit: int = 100, user=Depends(get_current_user)):
+    require_run_access(run_id, user, "viewer")
     try:
         result = foundry_tracking_service.get_tracking(run_id, limit)
     except ValueError as exc:
