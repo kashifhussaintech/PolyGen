@@ -22,21 +22,21 @@ def tracked_run(tmp_path, monkeypatch):
         } if dataset_id == "dataset-1" else None,
     )
     run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
-    foundry_runs.claim_next_run("worker-a")
-    return run, "worker-a"
+    claim = foundry_runs.claim_next_run("worker-a")
+    return run, "worker-a", claim["lease_token"]
 
 
 def test_tracking_records_events_metrics_and_checkpoint_history(tracked_run):
-    run, worker = tracked_run
+    run, worker, lease_token = tracked_run
     event = foundry_tracking.record_event(
-        run["id"], worker, "info", "Training started", {"epoch": 1}
+        run["id"], worker, "info", "Training started", {"epoch": 1}, lease_token=lease_token
     )
     metric = foundry_tracking.record_metrics(
-        run["id"], worker, 1, {"loss": 0.82, "accuracy": 0.71}
+        run["id"], worker, 1, {"loss": 0.82, "accuracy": 0.71}, lease_token=lease_token
     )
     checkpoint = foundry_tracking.record_checkpoint(
         run["id"], worker, "epoch-1", 1, "r2://polygen/checkpoints/run/epoch-1",
-        {"loss": 0.82},
+        {"loss": 0.82}, lease_token=lease_token,
     )
     history = foundry_tracking.get_tracking(run["id"])
     assert event["message"] == "Training started"
@@ -48,46 +48,46 @@ def test_tracking_records_events_metrics_and_checkpoint_history(tracked_run):
 
 
 def test_tracking_rejects_non_owner_and_completed_runs(tracked_run):
-    run, _ = tracked_run
+    run, _, lease_token = tracked_run
     with pytest.raises(PermissionError):
         foundry_tracking.record_event(run["id"], "other-worker", "info", "nope")
-    foundry_runs.complete_run(run["id"], "worker-a", {"accuracy": 0.8})
+    foundry_runs.complete_run(run["id"], "worker-a", {"accuracy": 0.8}, lease_token=lease_token)
     with pytest.raises(ValueError, match="Only running"):
-        foundry_tracking.record_event(run["id"], "worker-a", "info", "too late")
+        foundry_tracking.record_event(run["id"], "worker-a", "info", "too late", lease_token=lease_token)
 
 
 def test_tracking_validates_event_payloads_and_levels(tracked_run):
-    run, worker = tracked_run
+    run, worker, lease_token = tracked_run
     with pytest.raises(ValueError, match="level"):
-        foundry_tracking.record_event(run["id"], worker, "debug", "message")
+        foundry_tracking.record_event(run["id"], worker, "debug", "message", lease_token=lease_token)
     with pytest.raises(ValueError, match="message"):
-        foundry_tracking.record_event(run["id"], worker, "info", "")
+        foundry_tracking.record_event(run["id"], worker, "info", "", lease_token=lease_token)
     with pytest.raises(ValueError, match="valid JSON"):
-        foundry_tracking.record_event(run["id"], worker, "info", "message", {"bad": object()})
+        foundry_tracking.record_event(run["id"], worker, "info", "message", {"bad": object()}, lease_token=lease_token)
 
 
 def test_tracking_metrics_are_finite_numeric_and_unique_per_step(tracked_run):
-    run, worker = tracked_run
+    run, worker, lease_token = tracked_run
     with pytest.raises(ValueError, match="numeric"):
-        foundry_tracking.record_metrics(run["id"], worker, 1, {"label": "good"})
+        foundry_tracking.record_metrics(run["id"], worker, 1, {"label": "good"}, lease_token=lease_token)
     with pytest.raises(ValueError, match="finite"):
-        foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": float("nan")})
-    foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": 0.4})
+        foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": float("nan")}, lease_token=lease_token)
+    foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": 0.4}, lease_token=lease_token)
     with pytest.raises(ValueError, match="already"):
-        foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": 0.3})
+        foundry_tracking.record_metrics(run["id"], worker, 1, {"loss": 0.3}, lease_token=lease_token)
 
 
 def test_tracking_checkpoint_requires_durable_uri_and_unique_identity(tracked_run):
-    run, worker = tracked_run
+    run, worker, lease_token = tracked_run
     with pytest.raises(ValueError, match="URI"):
-        foundry_tracking.record_checkpoint(run["id"], worker, "bad", 1, "../weights.bin")
-    foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin")
+        foundry_tracking.record_checkpoint(run["id"], worker, "bad", 1, "../weights.bin", lease_token=lease_token)
+    foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin", lease_token=lease_token)
     with pytest.raises(ValueError, match="already"):
         foundry_tracking.record_checkpoint(run["id"], worker, "best", 1, "https://storage.example/model.bin")
 
 
 def test_tracking_limits_and_unknown_run(tracked_run):
-    run, _ = tracked_run
+    run, _, lease_token = tracked_run
     assert foundry_tracking.get_tracking("missing") is None
     with pytest.raises(ValueError, match="limit"):
         foundry_tracking.get_tracking(run["id"], 0)
