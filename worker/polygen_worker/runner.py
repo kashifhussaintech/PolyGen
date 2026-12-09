@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+from importlib.util import find_spec
 import socket
 import tempfile
 import threading
@@ -93,7 +94,13 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
                 "size_bytes": downloaded["size_bytes"],
             })
             artifact_path = root / "model.joblib"
-            metrics, artifact_path = train_tabular(context, dataset_path, artifact_path)
+            framework = str((context.get("model") or {}).get("framework") or "").lower()
+            task_type = str((context.get("model") or {}).get("task_type") or "").lower()
+            if framework == "transformers" and task_type == "text-classification":
+                from .trainer_transformers import train_text_classifier
+                metrics, artifact_path = train_text_classifier(context, dataset_path, artifact_path)
+            else:
+                metrics, artifact_path = train_tabular(context, dataset_path, artifact_path)
             if keeper.lost.is_set():
                 raise RuntimeError("Worker lease was lost during model training")
             if keeper.cancel_requested.is_set() or client.cancellation_requested(run_id, lease_token):
@@ -153,10 +160,15 @@ def run_worker(
 ):
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
     last_schedule_tick = 0.0
+    supported_frameworks = ["scikit-learn"]
+    supported_tasks = ["classification", "regression"]
+    if find_spec("torch") is not None and find_spec("transformers") is not None:
+        supported_frameworks.append("transformers")
+        supported_tasks.append("text-classification")
     with PolyGenClient(api_base, worker_token, worker_id) as client:
         LOGGER.info(
-            "PolyGen worker %s started (tabular training + allowlisted AI automations)",
-            worker_id,
+            "PolyGen worker %s started (frameworks=%s tasks=%s + allowlisted automations)",
+            worker_id, supported_frameworks, supported_tasks,
         )
         while True:
             try:
@@ -185,7 +197,11 @@ def run_worker(
                         return
                     continue
 
-                run = client.claim_next_run(lease_seconds=lease_seconds)
+                run = client.claim_next_run(
+                    lease_seconds=lease_seconds,
+                    frameworks=supported_frameworks,
+                    task_types=supported_tasks,
+                )
                 if run is None:
                     if once:
                         return
