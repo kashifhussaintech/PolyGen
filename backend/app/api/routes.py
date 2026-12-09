@@ -596,3 +596,80 @@ def fail_foundry_run(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+# ---------------------------------------------------------------------------
+# Day 07: worker dataset access. Both the shared worker credential and the
+# individual run lease are required; arbitrary dataset IDs cannot be fetched.
+@router.get("/foundry/workers/runs/{run_id}/context")
+def get_foundry_worker_context(
+    run_id: str,
+    worker_id: str,
+    lease_token: str = Header(..., alias="X-PolyGen-Lease-Token"),
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = foundry_runs_service.get_leased_run(run_id, worker_id, lease_token)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    model = foundry_service.get_model(run["model_id"])
+    dataset = foundry_datasets_service.get_dataset(run["dataset_id"])
+    if model is None or dataset is None:
+        raise HTTPException(status_code=409, detail="The run's model or dataset is no longer available")
+    return {
+        "run": run,
+        "model": model,
+        "dataset": {
+            "id": dataset["id"],
+            "project_id": dataset["project_id"],
+            "original_filename": dataset["original_filename"],
+            "format": dataset["format"],
+            "size_bytes": dataset["size_bytes"],
+            "sha256": dataset["sha256"],
+            "row_count": dataset["row_count"],
+            "column_count": dataset["column_count"],
+            "columns": dataset["columns"],
+            "status": dataset["status"],
+        },
+    }
+
+
+@router.get("/foundry/workers/runs/{run_id}/dataset")
+def download_foundry_worker_dataset(
+    run_id: str,
+    worker_id: str,
+    lease_token: str = Header(..., alias="X-PolyGen-Lease-Token"),
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = foundry_runs_service.get_leased_run(run_id, worker_id, lease_token)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    try:
+        result = foundry_datasets_service.get_dataset_file(run["dataset_id"])
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Run dataset not found")
+    path, metadata = result
+    return FileResponse(
+        path,
+        filename=Path(metadata["original_filename"]).name,
+        media_type="text/csv" if metadata["format"] == "csv" else "application/json",
+        headers={
+            "X-PolyGen-Dataset-SHA256": metadata["sha256"],
+            "X-PolyGen-Dataset-Format": metadata["format"],
+        },
+    )
