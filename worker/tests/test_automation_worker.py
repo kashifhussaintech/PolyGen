@@ -28,7 +28,7 @@ class FakeClient:
         self.calls.append(("execute_automation", run_id, lease_token))
         return {"id": run_id, "status": "succeeded"}
 
-    def claim_next_run(self, lease_seconds=120):
+    def claim_next_run(self, lease_seconds=120, frameworks=None, task_types=None):
         self.calls.append("claim_training")
         return None
 
