@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 import app.services.foundry as foundry
 import app.services.foundry_datasets as datasets
+import app.services.auth as auth
+import app.services.tenancy as tenancy
 from app.main import app
 
 
@@ -13,8 +15,17 @@ def foundry_client(tmp_path, monkeypatch):
     monkeypatch.setattr(foundry, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATABASE_PATH", database)
     monkeypatch.setattr(datasets, "DATASET_STORAGE_DIR", storage)
+    monkeypatch.setattr(auth, "DATABASE_PATH", database)
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "dataset-test-auth-secret-" + "x" * 32)
+    monkeypatch.setattr(tenancy, "DATABASE_PATH", database)
     project = foundry.create_project("Dataset test workspace")
-    return TestClient(app), project, storage
+    tokens = auth.register_user(
+        "dataset-owner@example.test", "Dataset-owner-password-123!", "Dataset Owner"
+    )
+    tenancy.grant_project_role(project["id"], tokens["user"]["id"], "owner")
+    client = TestClient(app)
+    client.headers.update({"Authorization": "Bearer " + tokens["access_token"]})
+    return client, project, storage
 
 
 def test_csv_upload_persists_schema_validation_and_preview(foundry_client):
