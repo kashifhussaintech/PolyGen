@@ -17,8 +17,9 @@ responses, or generation/Foundry workflows.
 - returns row objects compatible with existing service code.
 
 The Foundry project, dataset, and experiment-run services already enable WAL
-and use a 30-second connection timeout. This phase brings the jobs and assets
-services onto the same explicit policy.
+and use a 30-second connection timeout. This phase centralizes the connection
+policy for the generation-job and asset stores, including an explicit busy
+timeout and WAL-compatible synchronous setting.
 
 ## Validation
 
