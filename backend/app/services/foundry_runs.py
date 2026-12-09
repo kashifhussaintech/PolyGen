@@ -194,15 +194,25 @@ def complete_run(run_id, worker_id, metrics, artifact_uri=None):
     if artifact_uri is not None and (not isinstance(artifact_uri, str) or len(artifact_uri) > 1000):
         raise ValueError("Artifact URI must be a string of at most 1000 characters")
     now = _now()
-    with _connect() as con:
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
         _assert_worker_run(con, run_id, worker_id)
-        con.execute(
+        changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET status='succeeded', metrics_json=?, artifact_uri=?, error=NULL,
                    finished_at=?, updated_at=?
                WHERE id=? AND status='running' AND worker_id=?""",
             (encoded_metrics, artifact_uri, now, now, run_id, worker_id),
-        )
+        ).rowcount
+        if changed != 1:
+            raise ValueError("Experiment run changed before completion")
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     return get_run(run_id)
 
 
@@ -212,31 +222,52 @@ def fail_run(run_id, worker_id, error):
         message = "Worker reported an unspecified error."
     message = message[:MAX_ERROR_LENGTH]
     now = _now()
-    with _connect() as con:
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
         _assert_worker_run(con, run_id, worker_id)
-        con.execute(
+        changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET status='failed', error=?, finished_at=?, updated_at=?
                WHERE id=? AND status='running' AND worker_id=?""",
             (message, now, now, run_id, worker_id),
-        )
+        ).rowcount
+        if changed != 1:
+            raise ValueError("Experiment run changed before failure could be recorded")
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     return get_run(run_id)
 
 
 def cancel_run(run_id):
     now = _now()
-    with _connect() as con:
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
         row = con.execute(
             "SELECT status FROM foundry_experiment_runs WHERE id=?", (run_id,)
         ).fetchone()
         if row is None:
+            con.commit()
             return None
         if row["status"] != "queued":
             raise ValueError("Only queued experiments can be cancelled; running workers must stop cooperatively")
-        con.execute(
+        changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET status='cancelled', updated_at=?, finished_at=?
                WHERE id=? AND status='queued'""",
             (now, now, run_id),
-        )
+        ).rowcount
+        if changed != 1:
+            raise ValueError("Experiment run changed before cancellation")
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
     return get_run(run_id)
