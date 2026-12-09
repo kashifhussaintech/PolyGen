@@ -31,12 +31,17 @@ def test_run_promotion_requires_success_and_verified_artifact(tmp_path, monkeypa
     }
     artifact = {
         "id": "artifact-promote-1",
+        "worker_id": "worker-promote-1",
         "uri": run["artifact_uri"],
         "status": "verified",
     }
     monkeypatch.setattr(routes, "require_run_access", lambda *args, **kwargs: "editor")
     monkeypatch.setattr(routes.foundry_runs_service, "get_run", lambda run_id: run)
     monkeypatch.setattr(routes.foundry_artifacts_service, "list_run_artifacts", lambda run_id: [artifact])
+    monkeypatch.setattr(
+        routes.foundry_artifacts_service, "verify_upload",
+        lambda project_id, run_id, artifact_id, worker_id: artifact,
+    )
     monkeypatch.setattr(
         routes.foundry_service, "get_model",
         lambda model_id: {"id": model_id, "project_id": run["project_id"]},
@@ -83,3 +88,40 @@ def test_run_promotion_rejects_unverified_artifact(tmp_path, monkeypatch):
         json={"notes": "This must not be promoted"},
     )
     assert response.status_code == 409
+
+
+
+def test_run_promotion_rejects_artifact_changed_after_completion(tmp_path, monkeypatch):
+    import app.api.routes as routes
+
+    headers = _headers(tmp_path, monkeypatch)
+    run = {
+        "id": "run-promote-tampered",
+        "project_id": "project-promote-tampered",
+        "model_id": "model-promote-tampered",
+        "status": "succeeded",
+        "artifact_uri": "r2://polygen/project/run/model.joblib",
+        "metrics": {"accuracy": 0.9},
+    }
+    artifact = {
+        "id": "artifact-tampered",
+        "worker_id": "worker-promote-tampered",
+        "uri": run["artifact_uri"],
+        "status": "verified",
+    }
+    monkeypatch.setattr(routes, "require_run_access", lambda *args, **kwargs: "editor")
+    monkeypatch.setattr(routes.foundry_runs_service, "get_run", lambda run_id: run)
+    monkeypatch.setattr(routes.foundry_artifacts_service, "list_run_artifacts", lambda run_id: [artifact])
+
+    def reject_changed_bytes(*args, **kwargs):
+        raise ValueError("Artifact content failed SHA-256 verification")
+
+    monkeypatch.setattr(routes.foundry_artifacts_service, "verify_upload", reject_changed_bytes)
+    client = TestClient(app)
+    response = client.post(
+        "/api/foundry/runs/run-promote-tampered/promote",
+        headers=headers,
+        json={"notes": "This must not be promoted"},
+    )
+    assert response.status_code == 409
+    assert "integrity check" in response.json()["detail"]
