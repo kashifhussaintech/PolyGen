@@ -129,3 +129,19 @@ def test_refresh_token_revocation_is_bound_to_authenticated_user(tmp_path, monke
     ) is True
     with pytest.raises(PermissionError, match="invalid or expired"):
         auth.refresh_tokens(rotated["refresh_token"])
+
+
+
+def test_disabled_account_cannot_rotate_refresh_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "disabled-account.db")
+    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+    tokens = auth.register_user(
+        "disabled@example.test", "Disabled-password-123!", "Disabled User"
+    )
+    with auth._connection() as con:
+        con.execute(
+            "UPDATE auth_users SET status='disabled' WHERE id=?",
+            (tokens["user"]["id"],),
+        )
+    with pytest.raises(PermissionError, match="invalid or expired"):
+        auth.refresh_tokens(tokens["refresh_token"])
