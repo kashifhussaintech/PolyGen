@@ -102,6 +102,12 @@ def require_model_role(model_id, user_id, minimum="viewer"):
 
 
 def require_dataset_role(dataset_id, user_id, minimum="viewer"):
+    # Initialize the owning service schema first so a lookup on a fresh database
+    # returns a normal not-found result instead of a missing-table error.
+    from app.services import foundry_datasets
+
+    bootstrap = foundry_datasets._connect()
+    bootstrap.close()
     with _connection() as con:
         row = con.execute("SELECT project_id FROM foundry_datasets WHERE id=?", (dataset_id,)).fetchone()
     if row is None:
@@ -111,6 +117,10 @@ def require_dataset_role(dataset_id, user_id, minimum="viewer"):
 
 
 def require_run_role(run_id, user_id, minimum="viewer"):
+    from app.services import foundry_runs
+
+    bootstrap = foundry_runs._connect()
+    bootstrap.close()
     with _connection() as con:
         row = con.execute("SELECT project_id FROM foundry_experiment_runs WHERE id=?", (run_id,)).fetchone()
     if row is None:
