@@ -396,7 +396,7 @@ class FoundryWorkerCompleteRequest(BaseModel):
     lease_token: str = Field(min_length=32, max_length=256)
     metrics: dict
     artifact_uri: str | None = Field(default=None, max_length=1000)
-    artifact_id: str | None = Field(default=None, max_length=80)
+    artifact_id: str = Field(min_length=1, max_length=80)
 
 
 class FoundryWorkerFailRequest(BaseModel):
