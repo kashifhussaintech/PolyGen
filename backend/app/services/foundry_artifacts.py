@@ -224,3 +224,43 @@ def list_run_artifacts(run_id):
             (run_id,),
         ).fetchall()
     return [_safe_record(row) for row in rows]
+
+
+
+def verify_registered_artifact(project_id, artifact_id):
+    """Re-verify an artifact using its stored run and worker ownership."""
+    with _connection() as con:
+        row = con.execute(
+            "SELECT * FROM foundry_artifacts WHERE id=? AND project_id=?",
+            (artifact_id, project_id),
+        ).fetchone()
+    if row is None:
+        raise LookupError("Artifact not found in this project")
+    return verify_upload(project_id, row["run_id"], artifact_id, row["worker_id"])
+
+
+def create_verified_download(project_id, artifact_id, expires_seconds=300):
+    if isinstance(expires_seconds, bool) or not isinstance(expires_seconds, int) or not 60 <= expires_seconds <= 900:
+        raise ValueError("Artifact download expiry must be between 60 and 900 seconds")
+    with _connection() as con:
+        row = con.execute(
+            """SELECT * FROM foundry_artifacts
+               WHERE id=? AND project_id=? AND status='verified'""",
+            (artifact_id, project_id),
+        ).fetchone()
+    if row is None:
+        raise LookupError("Verified artifact not found in this project")
+    client = _r2_client()
+    url = client.generate_presigned_url(
+        "get_object",
+        Params={"Bucket": R2_BUCKET, "Key": row["storage_key"]},
+        ExpiresIn=expires_seconds,
+    )
+    return {
+        "url": url,
+        "expires_in": expires_seconds,
+        "sha256": row["verified_sha256"] or row["expected_sha256"],
+        "size_bytes": row["verified_size_bytes"] or row["expected_size_bytes"],
+        "filename": row["filename"],
+        "content_type": row["content_type"],
+    }
