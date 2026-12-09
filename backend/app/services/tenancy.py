@@ -45,12 +45,24 @@ def grant_project_role(project_id, user_id, role="viewer"):
     if role not in VALID_ROLES:
         raise ValueError("Unsupported project role")
     with _connection() as con:
+        con.execute("BEGIN IMMEDIATE")
         project = con.execute("SELECT id FROM foundry_projects WHERE id=?", (project_id,)).fetchone()
         user = con.execute("SELECT id FROM auth_users WHERE id=? AND status='active'", (user_id,)).fetchone()
         if project is None:
             raise LookupError("Foundry project not found")
         if user is None:
             raise LookupError("Active user account not found")
+        existing = con.execute(
+            "SELECT role FROM foundry_project_members WHERE project_id=? AND user_id=?",
+            (project_id, user_id),
+        ).fetchone()
+        if existing is not None and existing["role"] == "owner" and role != "owner":
+            owner_count = con.execute(
+                "SELECT COUNT(*) AS count FROM foundry_project_members WHERE project_id=? AND role='owner'",
+                (project_id,),
+            ).fetchone()["count"]
+            if owner_count <= 1:
+                raise ValueError("The final project owner cannot be demoted")
         now = datetime.now(timezone.utc).isoformat()
         con.execute("""
             INSERT INTO foundry_project_members(project_id,user_id,role,created_at,updated_at)
