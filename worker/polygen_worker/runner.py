@@ -152,21 +152,50 @@ def run_worker(
     once: bool = False,
 ):
     worker_id = worker_id or f"{socket.gethostname()}-{os.getpid()}"
+    last_schedule_tick = 0.0
     with PolyGenClient(api_base, worker_token, worker_id) as client:
-        LOGGER.info("PolyGen worker %s started (capabilities: scikit-learn classification/regression)", worker_id)
+        LOGGER.info(
+            "PolyGen worker %s started (tabular training + allowlisted AI automations)",
+            worker_id,
+        )
         while True:
             try:
                 client.recover_expired_runs()
+                client.recover_expired_automation_runs()
+
+                now = time.monotonic()
+                if now - last_schedule_tick >= 60:
+                    client.tick_automation_schedules()
+                    last_schedule_tick = now
+
+                automation_run = client.claim_next_automation_run(lease_seconds=300)
+                if automation_run is not None:
+                    try:
+                        lease_token = automation_run.get("lease_token")
+                        if not isinstance(lease_token, str) or len(lease_token) < 32:
+                            raise RuntimeError("Automation claim did not include a valid lease token")
+                        result = client.execute_automation_run(automation_run["id"], lease_token)
+                        LOGGER.info(
+                            "Automation %s completed with status=%s",
+                            automation_run["id"], result.get("status"),
+                        )
+                    except Exception:
+                        LOGGER.exception("Automation run %s failed", automation_run.get("id"))
+                    if once:
+                        return
+                    continue
+
                 run = client.claim_next_run(lease_seconds=lease_seconds)
                 if run is None:
                     if once:
                         return
                     time.sleep(max(1, poll_seconds))
                     continue
+
                 try:
                     process_run(client, run, lease_seconds=lease_seconds)
                 except Exception:
-                    LOGGER.exception("Run %s failed", run.get("id"))
+                    LOGGER.exception("Training run %s failed", run.get("id"))
                 if once:
                     return
             except KeyboardInterrupt:
