@@ -1,5 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
+from pathlib import Path
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
 from app.services.jobs import create_job, get_job, list_jobs
@@ -374,6 +375,7 @@ class FoundryWorkerCompleteRequest(BaseModel):
     lease_token: str = Field(min_length=32, max_length=256)
     metrics: dict
     artifact_uri: str | None = Field(default=None, max_length=1000)
+    artifact_id: str | None = Field(default=None, max_length=80)
 
 
 class FoundryWorkerFailRequest(BaseModel):
@@ -567,8 +569,20 @@ def complete_foundry_run(
 ):
     _require_foundry_worker_token(worker_token)
     try:
+        artifact_uri = payload.artifact_uri
+        if payload.artifact_uri and not payload.artifact_id:
+            raise HTTPException(status_code=422, detail="A verified artifact_id is required when completing a run with an artifact URI")
+        if payload.artifact_id:
+            artifact = foundry_artifacts_service.get_verified_artifact(run_id, payload.artifact_id)
+            if artifact is None:
+                raise HTTPException(status_code=409, detail="Run artifact must be uploaded and SHA-256 verified before completion")
+            if artifact["worker_id"] != payload.worker_id:
+                raise HTTPException(status_code=403, detail="Artifact belongs to another worker")
+            if artifact_uri and artifact_uri != artifact["uri"]:
+                raise HTTPException(status_code=422, detail="artifact_uri does not match the verified artifact record")
+            artifact_uri = artifact["uri"]
         return foundry_runs_service.complete_run(
-            run_id, payload.worker_id, payload.metrics, payload.artifact_uri,
+            run_id, payload.worker_id, payload.metrics, artifact_uri,
             lease_token=payload.lease_token,
         )
     except LookupError as exc:
@@ -673,3 +687,80 @@ def download_foundry_worker_dataset(
             "X-PolyGen-Dataset-Format": metadata["format"],
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Day 08: durable artifact registration, upload and integrity verification.
+from app.services import foundry_artifacts as foundry_artifacts_service
+
+
+class FoundryWorkerArtifactRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+    filename: str = Field(min_length=1, max_length=180)
+    content_type: str = Field(default="application/octet-stream", max_length=120)
+    sha256: str = Field(min_length=64, max_length=64)
+    size_bytes: int = Field(ge=1, le=foundry_artifacts_service.MAX_ARTIFACT_BYTES)
+
+
+class FoundryWorkerArtifactVerifyRequest(BaseModel):
+    worker_id: str = Field(min_length=1, max_length=120)
+    lease_token: str = Field(min_length=32, max_length=256)
+
+
+@router.post("/foundry/runs/{run_id}/artifacts", status_code=201)
+def create_foundry_artifact_upload(
+    run_id: str,
+    payload: FoundryWorkerArtifactRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = foundry_runs_service.get_leased_run(run_id, payload.worker_id, payload.lease_token)
+        return foundry_artifacts_service.create_upload(
+            run["project_id"], run_id, payload.worker_id, payload.filename,
+            payload.content_type, payload.sha256, payload.size_bytes,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/foundry/runs/{run_id}/artifacts/{artifact_id}/verify")
+def verify_foundry_artifact_upload(
+    run_id: str,
+    artifact_id: str,
+    payload: FoundryWorkerArtifactVerifyRequest,
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = foundry_runs_service.get_leased_run(run_id, payload.worker_id, payload.lease_token)
+        artifact = foundry_artifacts_service.verify_upload(
+            run["project_id"], run_id, artifact_id, payload.worker_id
+        )
+        return {"artifact": artifact, "verified": artifact["status"] == "verified"}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/foundry/runs/{run_id}/artifacts")
+def get_foundry_run_artifacts(run_id: str, user=Depends(get_current_user)):
+    require_run_access(run_id, user, "viewer")
+    try:
+        return {"items": foundry_artifacts_service.list_run_artifacts(run_id)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
