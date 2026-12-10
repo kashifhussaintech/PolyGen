@@ -62,3 +62,15 @@ Hugging Face free ZeroGPU quota is limited (documented as 5 minutes/day for free
 - Remaining warnings: Starlette/httpx deprecation and large frontend bundle.
 - Remaining work: deploy the updated ZeroGPU Space and run a real image-to-3D smoke test; manually verify the image upload and preview flow in a browser; production hardening remains pending.
 
+
+
+## 2026-12-10 — Foundry consolidation and release-readiness review
+
+- [x] Reviewed merged Foundry implementation on `main` at `062f7d27d92eac825dca91606737af4c7f2d176d`.
+- [x] Verified post-merge GitHub Actions run #191 completed successfully.
+- [x] Reconciled README and architecture documentation with the actual Shap-E, worker, dataset, run, artifact, and automation implementation.
+- [x] Added a production-readiness review distinguishing implemented worker paths from catalog-only/future capabilities.
+- [x] Documented the P0 legacy 3D jobs/assets ownership gap and the migration, frontend, authorization, quota, and cross-tenant tests required to close it.
+- [ ] P0 remains open: project-scope legacy 3D jobs and assets before any public multi-tenant deployment.
+- [ ] P1 remains open: production session hardening, PostgreSQL migrations, tenant-scoped R2 storage, approval state machine, and reproducible Android packaging.
+- [ ] Live ZeroGPU + R2 generation smoke tests must be performed against the deployed Space and production credentials; CI alone cannot validate provider availability/quota.

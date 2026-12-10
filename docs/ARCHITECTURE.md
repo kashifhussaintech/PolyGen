@@ -122,7 +122,18 @@ Cloudflare R2 is optional object storage for generated GLB files and derivatives
 
 ## Current implementation boundary
 
-The current repository implements the React/Three.js frontend, FastAPI backend, SQLite jobs/assets, Shap-E Hugging Face Gradio adapter/worker, Trimesh conversion, and optional R2/local storage. The additional models, model registry expansion, image upload workflow, and rendering optimizations above are planned architecture until implemented and tested.
+The checked-in implementation includes two product pillars:
+
+1. **Generative 3D workspace:** Shap-E text-to-3D and image-to-3D through the configured Hugging Face Space; PLY-to-GLB conversion; mesh validation; heuristic geometry-quality reporting; asset library; and browser-side interactive GLB rendering.
+2. **AI Model Foundry:** authenticated projects and role checks; model and version metadata; dataset registration/preview/integrity metadata; queued experiment runs; worker leases, telemetry, and cancellation; artifact upload/verification and re-verification before promotion; and bounded manual/event/scheduled automations.
+
+The currently executable training paths are a scikit-learn tabular CPU worker, an optional Hugging Face Transformers text-classification worker, and an optional QLoRA causal-LM worker profile that requires a compatible NVIDIA/CUDA host. Shap-E remains the integrated 3D generation path. The local Qwen2.5:1.5B/Ollama model is a constrained workflow planner, not an arbitrary execution agent.
+
+The broader capability catalog includes future-facing task categories that do not yet have executable adapters. General inference serving, deployment rollout/canary/rollback, a visual workflow canvas, and an approval state machine are not implemented. Model creation and promotion are registry metadata operations backed by verified artifacts, not deployment of a live inference endpoint.
+
+**Security release gate:** the legacy 3D job and asset APIs still need consistent authentication and project-level ownership. The legacy jobs/assets schema does not yet bind those records to a project/user. Do not expose this API as a public multi-tenant service until the migration, authorization, authenticated frontend download path, quotas, and cross-tenant regression tests are complete. See [Production Readiness](PRODUCTION_READINESS.md).
+
+The current main branch has a Capacitor configuration, but no reproducible Android project/dependencies/build scripts. A previously built local APK does not make this repository revision a reproducible native Android build.
 
 ## Resource and quota reality
 
