@@ -1,20 +1,100 @@
 .foundry-auth-loading{padding:30px;color:#b9bfd0;font:12px 'DM Sans'}
-.foundry-auth-card{width:min(100% - 32px,440px);margin:48px auto;padding:28px;border:1px solid #30364b;border-radius:14px;background:#101420;color:#e8eaf4;box-shadow:0 20px 70px #0005}
-.foundry-auth-mark{display:grid;place-items:center;width:42px;height:42px;border:1px solid #685bb0;border-radius:12px;background:#26213f;color:#d0c9ff;font:700 15px 'Space Grotesk'}
-.foundry-auth-eyebrow{margin:20px 0 7px;color:#a99cff;font:700 9px 'DM Mono';letter-spacing:1.5px}
-.foundry-auth-card h2{margin:0;color:#f3f2fb;font:650 23px/1.25 'Space Grotesk';letter-spacing:-.4px}
-.foundry-auth-description{margin:8px 0 22px;color:#8791a8;font:11px/1.6 'DM Sans'}
-.foundry-auth-card form{display:grid;gap:13px}
-.foundry-auth-card label{display:grid;gap:6px}
-.foundry-auth-card label span{color:#aeb6c8;font:600 10px 'DM Sans'}
-.foundry-auth-card input{width:100%;box-sizing:border-box;padding:11px 12px;border:1px solid #2d3548;border-radius:7px;outline:none;background:#0a0f19;color:#eef0f9;font:12px 'DM Sans'}
-.foundry-auth-card input:focus{border-color:#8a7ce3}
-.foundry-auth-card form>small{color:#7d88a1;font:9px/1.5 'DM Sans'}
-.foundry-auth-card form>button{min-height:39px;margin-top:5px;border:1px solid #988bea;border-radius:7px;background:#7565d6;color:white;font:650 11px 'DM Sans';cursor:pointer}
-.foundry-auth-card form>button:disabled{opacity:.55;cursor:wait}
-.foundry-auth-error{margin:12px 0;padding:10px 11px;border:1px solid #6a3443;border-radius:7px;background:#291720;color:#ffb9c5;font:10px/1.5 'DM Sans'}
-.foundry-auth-switch{display:flex;justify-content:center;gap:6px;margin:20px 0 0;color:#7f8aa1;font:10px 'DM Sans'}
-.foundry-auth-switch button{padding:0;border:0;background:none;color:#bbb0ff;font:650 10px 'DM Sans';cursor:pointer}
+.foundry-auth-stage {
+  display: grid;
+  place-items: center;
+  min-height: 70vh;
+  padding: clamp(20px, 5vw, 72px) 16px;
+  background: radial-gradient(ellipse at 58% 42%, #55438e38, transparent 65%),
+              radial-gradient(ellipse at 30% 62%, #263b6138, transparent 58%);
+}
+
+.foundry-auth-card {
+  width: min(100%, 420px);
+  min-width: 0;
+  padding: clamp(20px, 4vw, 40px);
+  border: 1px solid #49425d;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #292438cc, #111624ed 65%);
+  color: #eef0f9;
+  font: 14px/1.5 'DM Sans', sans-serif;
+}
+
+.foundry-auth-eyebrow {
+  margin: 0 0 10px;
+  color: #c1b4ff;
+  font: 600 10px/1.4 'DM Mono', monospace;
+  letter-spacing: .12em;
+}
+
+.foundry-auth-card h2 {
+  margin: 0 0 24px;
+  font: 600 clamp(24px, 3vw, 32px)/1.15 'Space Grotesk', sans-serif;
+  letter-spacing: -.035em;
+}
+
+.foundry-auth-card form,
+.foundry-auth-card label {
+  display: grid;
+  gap: 6px;
+}
+
+.foundry-auth-card form { gap: 14px; }
+.foundry-auth-card label { color: #d9dbea; font-weight: 600; }
+
+.foundry-auth-card input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #585a73;
+  border-radius: 8px;
+  background: #0d1220;
+  color: #f6f4ff;
+  font: 400 16px 'DM Sans', sans-serif;
+}
+
+.foundry-auth-card :focus-visible,
+.foundry-auth-toolbar button:focus-visible {
+  outline: 3px solid #beaaff;
+  outline-offset: 3px;
+}
+
+.foundry-auth-card small,
+.foundry-auth-switch { color: #bac0d4; }
+
+.foundry-auth-card button { cursor: pointer; font: inherit; }
+.foundry-auth-card button:disabled { opacity: .65; cursor: wait; }
+
+.foundry-auth-card form > button {
+  min-height: 44px;
+  border: 1px solid #998bea;
+  border-radius: 8px;
+  background: #6952bd;
+  color: white;
+  font-weight: 700;
+}
+
+.foundry-auth-card form > button:hover:enabled { background: #755ecc; }
+
+.foundry-auth-error {
+  padding: 10px 12px;
+  border-left: 3px solid #f396aa;
+  background: #311e2a;
+  color: #ffd1dc;
+  overflow-wrap: anywhere;
+}
+
+.foundry-auth-switch { margin: 20px 0 0; text-align: center; }
+.foundry-auth-switch button {
+  margin-left: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #d1c4ff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .foundry-auth-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:8px 0 15px}
 .foundry-auth-toolbar>div{display:grid;gap:2px;text-align:right}
 .foundry-auth-toolbar strong{color:#e1e4ef;font:600 10px 'DM Sans'}

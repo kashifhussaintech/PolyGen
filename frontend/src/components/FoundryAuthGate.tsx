@@ -75,6 +75,8 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
       clearSession()
     } finally {
       setUser(null)
+      setMode('login')
+      setError('')
       setPassword('')
       setBusy(false)
     }
@@ -97,38 +99,36 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
   }
 
   return (
-    <section className="foundry-auth-card" aria-labelledby="foundry-auth-title">
-      <div className="foundry-auth-mark">PG</div>
-      <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
-      <h2 id="foundry-auth-title">{mode === 'login' ? 'Sign in to your workspace' : 'Create your Foundry account'}</h2>
-      <p className="foundry-auth-description">
-        Secure access to projects, datasets, experiments, model artifacts and automations.
-      </p>
-      {error && <div className="foundry-auth-error" role="alert">{error}</div>}
-      <form onSubmit={submit}>
-        {mode === 'register' && (
+    <div className="foundry-auth-stage">
+      <section className="foundry-auth-card" aria-labelledby="foundry-auth-title">
+        <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
+        <h2 id="foundry-auth-title">{mode === 'login' ? 'Sign in to your workspace' : 'Create your Foundry account'}</h2>
+        <form onSubmit={submit}>
+          {mode === 'register' && (
+            <label>
+              <span>Display name</span>
+              <input value={displayName} onChange={event => setDisplayName(event.target.value)} autoComplete="name" maxLength={120} required />
+            </label>
+          )}
           <label>
-            <span>Display name</span>
-            <input value={displayName} onChange={event => setDisplayName(event.target.value)} autoComplete="name" maxLength={120} required />
+            <span>Email</span>
+            <input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" maxLength={320} required />
           </label>
-        )}
-        <label>
-          <span>Email</span>
-          <input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" maxLength={320} required />
-        </label>
-        <label>
-          <span>Password</span>
-          <input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 12 : 1} maxLength={256} required />
-        </label>
-        {mode === 'register' && <small>Use at least 12 characters. Keep your password private.</small>}
-        <button type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
-      </form>
-      <p className="foundry-auth-switch">
-        {mode === 'login' ? 'New to PolyGen?' : 'Already have an account?'}
-        <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-          {mode === 'login' ? 'Create an account' : 'Sign in'}
-        </button>
-      </p>
-    </section>
+          <label>
+            <span>Password</span>
+            <input type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 12 : 1} maxLength={256} required />
+          </label>
+          {mode === 'register' && <small>Use at least 12 characters.</small>}
+          {error && <div className="foundry-auth-error" role="alert">{error}</div>}
+          <button type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+        </form>
+        <p className="foundry-auth-switch">
+          {mode === 'login' ? 'New to PolyGen?' : 'Already have an account?'}
+          <button type="button" disabled={busy} onClick={() => { setPassword(''); setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+            {mode === 'login' ? 'Create an account' : 'Sign in'}
+          </button>
+        </p>
+      </section>
+    </div>
   )
 }
