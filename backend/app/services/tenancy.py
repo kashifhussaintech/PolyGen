@@ -41,6 +41,21 @@ def _connection():
         con.close()
 
 
+def create_owned_project(user_id, name, description=""):
+    """Persist a workspace and its first owner in one transaction."""
+    with _connection() as con:
+        con.execute("BEGIN IMMEDIATE")
+        user = con.execute("SELECT id FROM auth_users WHERE id=? AND status='active'", (user_id,)).fetchone()
+        if user is None:
+            raise LookupError("Active user account not found")
+        project = foundry_service.insert_project(con, name, description)
+        con.execute(
+            "INSERT INTO foundry_project_members(project_id,user_id,role,created_at,updated_at) VALUES(?,?,?,?,?)",
+            (project["id"], user_id, "owner", project["created_at"], project["updated_at"]),
+        )
+        return project
+
+
 def grant_project_role(project_id, user_id, role="viewer"):
     if role not in VALID_ROLES:
         raise ValueError("Unsupported project role")

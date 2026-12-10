@@ -36,3 +36,26 @@ def test_connection_creates_parent_directory(tmp_path):
     with connect_database(database) as connection:
         connection.execute("CREATE TABLE healthcheck (id INTEGER PRIMARY KEY)")
     assert database.is_file()
+
+
+def test_concurrent_legacy_schema_upgrade_preserves_existing_data(tmp_path):
+    from contextlib import closing
+
+    from app.core.sqlite import ensure_columns
+
+    database = tmp_path / "legacy.db"
+    with closing(connect_database(database)) as connection, connection:
+        connection.execute("CREATE TABLE records (id INTEGER PRIMARY KEY, name TEXT)")
+        connection.execute("INSERT INTO records VALUES (1, 'existing')")
+
+    def upgrade(_):
+        with closing(connect_database(database, isolation_level=None)) as connection:
+            ensure_columns(connection, "records", {"metadata": "TEXT", "attempt": "INTEGER DEFAULT 0"})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(upgrade, range(16)))
+
+    with closing(connect_database(database)) as connection:
+        assert tuple(connection.execute("SELECT name, metadata, attempt FROM records").fetchone()) == (
+            "existing", None, 0,
+        )

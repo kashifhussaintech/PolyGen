@@ -66,6 +66,9 @@ type ExperimentRun = {
   attempt: number
 }
 
+const FOUNDRY_VIEWS = ['Overview', 'Models', 'Datasets', 'Experiments', 'Automations'] as const
+type FoundryView = typeof FOUNDRY_VIEWS[number]
+
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = ['.csv', '.json', '.jsonl']
 
@@ -92,6 +95,7 @@ function displayValue(value: unknown) {
 
 function FoundryWorkspace({ apiBase }: { apiBase: string }) {
   const apiFetch = (input: RequestInfo | URL, init: RequestInit = {}) => authenticatedFetch(input, init, apiBase)
+  const [view, setView] = useState<FoundryView>('Overview')
   const [projects, setProjects] = useState<Project[]>([])
   const [models, setModels] = useState<Model[]>([])
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -126,6 +130,26 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
     () => projects.find(project => project.id === projectId) ?? null,
     [projects, projectId],
   )
+
+  function selectProject(nextProjectId: string) {
+    projectLoadSequenceRef.current += 1
+    previewRequestSequenceRef.current += 1
+    trackingRequestSequenceRef.current += 1
+    setProjectId(nextProjectId)
+    setModelId('')
+    setSelectedFile(null)
+    setModels([])
+    setDatasets([])
+    setRuns([])
+    setActiveDataset(null)
+    setSelectedDatasetId('')
+    setRunModelId('')
+    setRunDatasetId('')
+    setPreview(null)
+    setTracking(null)
+    setTrackingRunId('')
+    setNotice('')
+  }
 
   async function loadProjects() {
     setLoading(true)
@@ -213,7 +237,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       })
       const project = await readResponse<Project>(response)
       setProjects(current => [project, ...current.filter(item => item.id !== project.id)])
-      setProjectId(project.id)
+      selectProject(project.id)
       setProjectName('')
       setNotice('Workspace "' + project.name + '" created.')
     } catch (cause) {
@@ -300,6 +324,9 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       setDatasets(current => [dataset, ...current.filter(item => item.id !== dataset.id)])
       setSelectedDatasetId(dataset.id)
       setActiveDataset(dataset)
+      if (dataset.status === 'ready') {
+        setRunDatasetId(current => current || dataset.id)
+      }
       setPreview({
         rows: dataset.preview ?? [],
         limit: dataset.preview?.length ?? 20,
@@ -427,28 +454,18 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       <section className="foundry-heading">
         <div>
           <div className="eyebrow"><Database size={13} /> AI MODEL FOUNDRY</div>
-          <h1>Dataset <span>Studio.</span></h1>
-          <p>Bring training data into a workspace, inspect its structure and catch data-quality issues before training.</p>
+          <h1>AI Model <span>Foundry</span></h1>
+          <p>Manage models, training data, experiments and automations in one workspace.</p>
         </div>
         <button className="foundry-refresh" type="button" onClick={() => { void loadProjects(); if (projectId) void loadProjectData(projectId) }} disabled={loading || busy}>
           <RefreshCw size={15} /> Refresh
         </button>
       </section>
 
-      {error && <div className="foundry-alert error" role="alert"><AlertCircle size={16} />{error}</div>}
-      {notice && <div className="foundry-alert success" role="status"><CheckCircle2 size={16} />{notice}</div>}
-
-      <section className="foundry-workspace-grid">
-        <div className="foundry-panel foundry-upload-panel">
-          <div className="foundry-panel-title">
-            <div className="foundry-icon"><Upload size={17} /></div>
-            <div><h2>Register a dataset</h2><p>Upload structured data and inspect it before training.</p></div>
-            <span className="foundry-step">01</span>
-          </div>
-
+      <section className="foundry-panel foundry-project-bar" aria-label="Workspace controls">
           <label className="foundry-field">
             <span>Project workspace</span>
-            <select value={projectId} onChange={event => { setProjectId(event.target.value); setModelId('') }} disabled={loading || busy}>
+            <select value={projectId} onChange={event => selectProject(event.target.value)} disabled={loading || busy}>
               <option value="">Select a workspace</option>
               {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>
@@ -464,15 +481,34 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             />
             <button type="submit" disabled={!projectName.trim() || busy}><FolderPlus size={14} /> Create</button>
           </form>
+      </section>
+      <nav className="foundry-navigation" aria-label="Foundry views">
+        {FOUNDRY_VIEWS.map(item => (
+          <button key={item} type="button" aria-current={view === item ? 'page' : undefined} onClick={() => setView(item)}>
+            {item}
+          </button>
+        ))}
+      </nav>
 
-          <label className="foundry-field">
-            <span>Link to model <em>Optional</em></span>
-            <select value={modelId} onChange={event => setModelId(event.target.value)} disabled={!projectId || busy}>
-              <option value="">No model selected</option>
-              {models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.task_type}</option>)}
-            </select>
-          </label>
+      {error && <div className="foundry-alert error" role="alert"><AlertCircle size={16} />{error}</div>}
+      {notice && <div className="foundry-alert success" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
+      <section hidden={view !== 'Overview'} aria-label="Overview">
+        <div className="foundry-panel foundry-overview-panel">
+          <div className="foundry-panel-title">
+            <div className="foundry-icon"><Database size={17} /></div>
+            <div><h2>Workspace overview</h2><p>{selectedProject?.name ?? 'Select or create a project workspace'}</p></div>
+          </div>
+          <div className="foundry-stats">
+            <div><strong>{datasets.length}</strong><span>Datasets</span></div>
+            <div><strong>{models.length}</strong><span>Models</span></div>
+            <div><strong>{runs.length}</strong><span>Experiments</span></div>
+          </div>
+
+        </div>
+      </section>
+
+      <section hidden={view !== 'Models'} className="foundry-panel foundry-registry" aria-label="Models">
           <div className="foundry-model-create">
             <div className="foundry-model-create-heading">
               <strong>Register a model</strong>
@@ -530,129 +566,140 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             </form>
             {!projectId && <small className="foundry-model-hint">Create or select a workspace before registering a model.</small>}
           </div>
-
-          <form onSubmit={uploadDataset}>
-            <label className={'foundry-file-drop ' + (selectedFile ? 'has-file' : '')}>
-              <FileSpreadsheet size={25} />
-              <strong>{selectedFile?.name ?? 'Choose a dataset file'}</strong>
-              <span>{selectedFile ? formatBytes(selectedFile.size) + ' · ' + selectedFile.name.split('.').pop()?.toUpperCase() : 'CSV, JSON or JSONL · Maximum 20 MB'}</span>
-              <input
-                type="file"
-                accept=".csv,.json,.jsonl,text/csv,application/json"
-                onChange={event => chooseFile(event.target.files?.[0] ?? null)}
-                disabled={!projectId || busy}
-              />
-            </label>
-            <div className="foundry-upload-footer">
-              <small>Files are stored separately from generated 3D assets. Original filenames are never used as storage paths.</small>
-              <button type="submit" disabled={!selectedFile || !projectId || busy}>
-                {busy ? 'Processing…' : 'Upload and inspect'}
-              </button>
-            </div>
-          </form>
-          {!projects.length && !loading && (
-            <div className="foundry-empty-inline">Create a workspace above to start registering datasets.</div>
-          )}
-        </div>
-
-        <div className="foundry-panel foundry-overview-panel">
-          <div className="foundry-panel-title">
-            <div className="foundry-icon"><Database size={17} /></div>
-            <div><h2>Workspace overview</h2><p>{selectedProject?.name ?? 'Select or create a project workspace'}</p></div>
-          </div>
-          <div className="foundry-stats">
-            <div><strong>{datasets.length}</strong><span>Datasets</span></div>
-            <div><strong>{models.length}</strong><span>Models</span></div>
-            <div><strong>{datasets.reduce((sum, item) => sum + item.row_count, 0).toLocaleString()}</strong><span>Rows indexed</span></div>
-          </div>
-          <div className="foundry-format-note">
-            <div><CheckCircle2 size={15} /><span>Schema and missing-value inspection</span></div>
-            <div><CheckCircle2 size={15} /><span>Duplicate-row warnings</span></div>
-            <div><CheckCircle2 size={15} /><span>Bounded data preview</span></div>
-            <div><AlertTriangle size={15} /><span>Training execution is a separate milestone</span></div>
-          </div>
-          <div className="foundry-storage-note">
-            <b>Dataset safety limits</b>
-            <span>20 MB per file · 100,000 rows · 1,000 columns · UTF-8</span>
-          </div>
-        </div>
+        <h2>Registered models</h2>
+        {models.length ? (
+          <ul className="foundry-model-list">
+            {models.map(model => (
+              <li key={model.id}>
+                <strong>{model.name}</strong>
+                <span>{model.task_type} · {model.framework}</span>
+                <span>{model.lifecycle_status ?? 'draft'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="foundry-empty-inline">No models registered in this workspace.</p>}
       </section>
 
-      <section className="foundry-panel foundry-datasets-panel">
-        <div className="foundry-list-heading">
-          <div><h2>Registered datasets</h2><p>{selectedProject ? 'Datasets in ' + selectedProject.name : 'Choose a project to view its datasets'}</p></div>
-          <span>{datasets.length} total</span>
-        </div>
-        {loading ? (
-          <div className="foundry-empty-inline">Loading workspaces…</div>
-        ) : datasets.length === 0 ? (
-          <div className="foundry-empty-state"><Database size={25} /><strong>No datasets registered yet</strong><span>Upload CSV, JSON or JSONL data to start your first dataset workspace.</span></div>
-        ) : (
-          <div className="foundry-dataset-layout">
-            <div className="foundry-dataset-list">
-              {datasets.map(dataset => (
-                <button
-                  type="button"
-                  key={dataset.id}
-                  className={'foundry-dataset-item ' + (selectedDatasetId === dataset.id ? 'selected' : '')}
-                  onClick={() => void selectDataset(dataset)}
-                >
-                  <div className="foundry-dataset-file"><FileSpreadsheet size={17} /></div>
-                  <div className="foundry-dataset-name"><strong>{dataset.original_filename}</strong><span>{dataset.format.toUpperCase()} · {dataset.row_count.toLocaleString()} rows · {formatBytes(dataset.size_bytes)}</span></div>
-                  <span className={'foundry-status ' + dataset.status}>{dataset.status === 'ready' ? 'Ready' : 'Review'}</span>
-                </button>
-              ))}
+      <section hidden={view !== 'Datasets'} aria-label="Datasets">
+        <div className="foundry-workspace-grid">
+          <div className="foundry-panel foundry-upload-panel">
+            <div className="foundry-panel-title">
+              <div className="foundry-icon"><Upload size={17} /></div>
+              <div><h2>Register a dataset</h2><p>Upload structured data and inspect it before training.</p></div>
             </div>
 
-            {activeDataset && (
-              <div className="foundry-dataset-detail">
-                <div className="foundry-detail-heading">
-                  <div><strong>{activeDataset.original_filename}</strong><span>{activeDataset.row_count.toLocaleString()} rows · {activeDataset.column_count} columns</span></div>
-                  <span className={'foundry-status ' + activeDataset.status}>{activeDataset.status === 'ready' ? 'Ready' : 'Needs review'}</span>
-                </div>
+            <label className="foundry-field">
+              <span>Link to model <em>Optional</em></span>
+              <select value={modelId} onChange={event => setModelId(event.target.value)} disabled={!projectId || busy}>
+                <option value="">No model selected</option>
+                {models.map(model => <option key={model.id} value={model.id}>{model.name} · {model.task_type}</option>)}
+              </select>
+            </label>
 
-                {!!activeDataset.validation?.warnings?.length && (
-                  <div className="foundry-validation-warning">
-                    <AlertTriangle size={15} />
-                    <div>{activeDataset.validation.warnings.map(warning => <span key={warning}>{warning}</span>)}</div>
-                  </div>
-                )}
-
-                <div className="foundry-schema-table-wrap">
-                  <table className="foundry-schema-table">
-                    <thead><tr><th>Column</th><th>Type</th><th>Missing</th></tr></thead>
-                    <tbody>
-                      {activeDataset.schema.columns.map(column => (
-                        <tr key={column.name}><td>{column.name}</td><td>{column.inferred_type}</td><td>{column.missing_count.toLocaleString()} ({column.missing_percent}%)</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {preview && (
-                  <div className="foundry-preview">
-                    <div className="foundry-preview-title"><strong>Data preview</strong><span>Showing {preview.rows.length} of {preview.row_count.toLocaleString()} rows</span></div>
-                    <div className="foundry-preview-table-wrap">
-                      <table className="foundry-preview-table">
-                        <thead><tr>{activeDataset.schema.columns.map(column => <th key={column.name}>{column.name}</th>)}</tr></thead>
-                        <tbody>
-                          {preview.rows.map((row, index) => (
-                            <tr key={activeDataset.id + '-' + index}>
-                              {activeDataset.schema.columns.map(column => <td key={column.name}>{displayValue(row[column.name])}</td>)}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
+            <form onSubmit={uploadDataset}>
+              <label className={'foundry-file-drop ' + (selectedFile ? 'has-file' : '')}>
+                <FileSpreadsheet size={25} />
+                <strong>{selectedFile?.name ?? 'Choose a dataset file'}</strong>
+                <span>{selectedFile ? formatBytes(selectedFile.size) + ' · ' + selectedFile.name.split('.').pop()?.toUpperCase() : 'CSV, JSON or JSONL · Maximum 20 MB'}</span>
+                <input
+                  type="file"
+                  key={projectId}
+                  accept=".csv,.json,.jsonl,text/csv,application/json"
+                  onChange={event => chooseFile(event.target.files?.[0] ?? null)}
+                  disabled={!projectId || busy}
+                />
+              </label>
+              <div className="foundry-upload-footer">
+                <small>Files are stored separately from generated 3D assets. Original filenames are never used as storage paths.</small>
+                <button type="submit" disabled={!selectedFile || !projectId || busy}>
+                  {busy ? 'Processing…' : 'Upload and inspect'}
+                </button>
               </div>
+            </form>
+            {!projects.length && !loading && (
+              <div className="foundry-empty-inline">Create a workspace to register datasets.</div>
             )}
           </div>
-        )}
+
+        </div>
+
+        <section className="foundry-panel foundry-datasets-panel">
+          <div className="foundry-list-heading">
+            <div><h2>Registered datasets</h2><p>{selectedProject ? 'Datasets in ' + selectedProject.name : 'Choose a project to view its datasets'}</p></div>
+            <span>{datasets.length} total</span>
+          </div>
+          {loading ? (
+            <div className="foundry-empty-inline">Loading workspaces…</div>
+          ) : datasets.length === 0 ? (
+            <div className="foundry-empty-state"><Database size={25} /><strong>No datasets registered yet</strong><span>Upload CSV, JSON or JSONL data to start your first dataset workspace.</span></div>
+          ) : (
+            <div className="foundry-dataset-layout">
+              <div className="foundry-dataset-list">
+                {datasets.map(dataset => (
+                  <button
+                    type="button"
+                    key={dataset.id}
+                    className={'foundry-dataset-item ' + (selectedDatasetId === dataset.id ? 'selected' : '')}
+                    onClick={() => void selectDataset(dataset)}
+                  >
+                    <div className="foundry-dataset-file"><FileSpreadsheet size={17} /></div>
+                    <div className="foundry-dataset-name"><strong>{dataset.original_filename}</strong><span>{dataset.format.toUpperCase()} · {dataset.row_count.toLocaleString()} rows · {formatBytes(dataset.size_bytes)}</span></div>
+                    <span className={'foundry-status ' + dataset.status}>{dataset.status === 'ready' ? 'Ready' : 'Review'}</span>
+                  </button>
+                ))}
+              </div>
+
+              {activeDataset && (
+                <div className="foundry-dataset-detail">
+                  <div className="foundry-detail-heading">
+                    <div><strong>{activeDataset.original_filename}</strong><span>{activeDataset.row_count.toLocaleString()} rows · {activeDataset.column_count} columns</span></div>
+                    <span className={'foundry-status ' + activeDataset.status}>{activeDataset.status === 'ready' ? 'Ready' : 'Needs review'}</span>
+                  </div>
+
+                  {!!activeDataset.validation?.warnings?.length && (
+                    <div className="foundry-validation-warning">
+                      <AlertTriangle size={15} />
+                      <div>{activeDataset.validation.warnings.map(warning => <span key={warning}>{warning}</span>)}</div>
+                    </div>
+                  )}
+
+                  <div className="foundry-schema-table-wrap">
+                    <table className="foundry-schema-table">
+                      <thead><tr><th>Column</th><th>Type</th><th>Missing</th></tr></thead>
+                      <tbody>
+                        {activeDataset.schema.columns.map(column => (
+                          <tr key={column.name}><td>{column.name}</td><td>{column.inferred_type}</td><td>{column.missing_count.toLocaleString()} ({column.missing_percent}%)</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {preview && (
+                    <div className="foundry-preview">
+                      <div className="foundry-preview-title"><strong>Data preview</strong><span>Showing {preview.rows.length} of {preview.row_count.toLocaleString()} rows</span></div>
+                      <div className="foundry-preview-table-wrap">
+                        <table className="foundry-preview-table">
+                          <thead><tr>{activeDataset.schema.columns.map(column => <th key={column.name}>{column.name}</th>)}</tr></thead>
+                          <tbody>
+                            {preview.rows.map((row, index) => (
+                              <tr key={activeDataset.id + '-' + index}>
+                                {activeDataset.schema.columns.map(column => <td key={column.name}>{displayValue(row[column.name])}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
       </section>
 
-      <section className="foundry-panel foundry-runs-panel">
+      <section hidden={view !== 'Experiments'} className="foundry-panel foundry-runs-panel">
         <div className="foundry-list-heading">
           <div><h2><Activity size={15} /> Experiment runs</h2><p>Queue and inspect experiments for validated datasets.</p></div>
           <span>{runs.length} total</span>
@@ -680,7 +727,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             <Play size={14} /> Queue experiment
           </button>
         </form>
-        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Runs are persisted. The remote worker currently supports scikit-learn classification and regression; other frameworks remain queued until a matching adapter is deployed and connected.</div>
+        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Queued experiments run when a connected worker supports the selected model framework and task.</div>
         {runs.length === 0 ? (
           <div className="foundry-empty-inline">No experiments queued for this workspace.</div>
         ) : (
@@ -721,7 +768,9 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
         )}
       </section>
 
-      <FoundryAutomationStudio apiBase={apiBase} projectId={projectId} />
+      <section hidden={view !== 'Automations'} aria-label="Automations">
+        <FoundryAutomationStudio key={projectId} apiBase={apiBase} projectId={projectId} />
+      </section>
     </div>
   )
 }

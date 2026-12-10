@@ -5,12 +5,11 @@ executed by separate workers/providers; creating a model record never claims
 that a model has been trained.
 """
 import json
-import sqlite3
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
 from app.core.config import DATABASE_PATH
+from app.core.sqlite import connect_database, ensure_columns
 
 CATALOG = [
     {"id": "llm", "label": "Large language model", "task_types": ["text-generation", "text-classification", "embeddings"], "frameworks": ["pytorch", "transformers"], "description": "Language, chat, classification and embedding workflows."},
@@ -31,10 +30,7 @@ def _now():
 
 
 def _connect():
-    path = Path(DATABASE_PATH)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, timeout=30)
-    con.row_factory = sqlite3.Row
+    con = connect_database(DATABASE_PATH)
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript("""
         CREATE TABLE IF NOT EXISTS foundry_projects (
@@ -76,16 +72,13 @@ def _connect():
             FOREIGN KEY(model_id) REFERENCES foundry_models(id)
         );
     """)
-    version_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_model_versions)").fetchall()}
     version_migrations = {
         "artifact_id": "TEXT",
         "artifact_uri": "TEXT",
         "source_run_id": "TEXT",
         "metrics_json": "TEXT",
     }
-    for column, definition in version_migrations.items():
-        if column not in version_columns:
-            con.execute(f"ALTER TABLE foundry_model_versions ADD COLUMN {column} {definition}")
+    ensure_columns(con, "foundry_model_versions", version_migrations)
     con.execute("CREATE INDEX IF NOT EXISTS idx_foundry_versions_source_run ON foundry_model_versions(source_run_id)")
     return con
 
@@ -112,19 +105,23 @@ def catalog():
     return [dict(item) for item in CATALOG]
 
 
-def create_project(name, description=""):
+def insert_project(con, name, description=""):
     name = name.strip()
     if not name:
         raise ValueError("Project name is required")
     if len(name) > 120 or len(description) > 2000:
         raise ValueError("Project name or description exceeds the allowed length")
     now, project_id = _now(), str(uuid.uuid4())
+    con.execute(
+        "INSERT INTO foundry_projects (id,name,description,status,created_at,updated_at) VALUES (?,?,?,?,?,?)",
+        (project_id, name, description.strip(), "active", now, now),
+    )
+    return dict(con.execute("SELECT * FROM foundry_projects WHERE id=?", (project_id,)).fetchone())
+
+
+def create_project(name, description=""):
     with _connect() as con:
-        con.execute(
-            "INSERT INTO foundry_projects (id,name,description,status,created_at,updated_at) VALUES (?,?,?,?,?,?)",
-            (project_id, name, description.strip(), "active", now, now),
-        )
-    return get_project(project_id)
+        return insert_project(con, name, description)
 
 
 def list_projects():

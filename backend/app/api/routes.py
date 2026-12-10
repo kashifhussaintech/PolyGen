@@ -139,9 +139,9 @@ def get_foundry_catalog():
 @router.post("/foundry/projects", status_code=201)
 def create_foundry_project(payload: FoundryProjectRequest, user=Depends(get_current_user)):
     try:
-        project = foundry_service.create_project(payload.name, payload.description)
-        tenancy.grant_project_role(project["id"], user["id"], "owner")
-        return project
+        return tenancy.create_owned_project(user["id"], payload.name, payload.description)
+    except LookupError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
