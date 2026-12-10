@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react'
 import './FoundryStudio.css'
+import ServingStudio from './ServingStudio'
 import FoundryAuthGate from './FoundryAuthGate'
 import FoundryAutomationStudio from './FoundryAutomationStudio'
 import { authenticatedFetch } from '../lib/auth'
@@ -66,7 +67,7 @@ type ExperimentRun = {
   attempt: number
 }
 
-const FOUNDRY_VIEWS = ['Overview', 'Models', 'Datasets', 'Experiments', 'Automations'] as const
+const FOUNDRY_VIEWS = ['Overview', 'Models', 'Datasets', 'Experiments', 'Serving', 'Automations'] as const
 type FoundryView = typeof FOUNDRY_VIEWS[number]
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -117,7 +118,9 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
   const [trackingLoading, setTrackingLoading] = useState(false)
   const [runModelId, setRunModelId] = useState('')
   const [runDatasetId, setRunDatasetId] = useState('')
-  const [runParameters, setRunParameters] = useState('{"epochs": 3, "seed": 42}')
+  const [runParameters, setRunParameters] = useState('{}')
+  const [serveTree, setServeTree] = useState(false)
+  const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
@@ -125,6 +128,10 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
   const projectLoadSequenceRef = useRef(0)
   const previewRequestSequenceRef = useRef(0)
   const trackingRequestSequenceRef = useRef(0)
+
+  const runModel = models.find(model => model.id === runModelId)
+  const supportsServingTree = runModel?.framework === 'scikit-learn'
+    && ['regression', 'classification'].includes(runModel.task_type)
 
   const selectedProject = useMemo(
     () => projects.find(project => project.id === projectId) ?? null,
@@ -352,6 +359,10 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       const parameters = JSON.parse(runParameters || '{}')
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
         throw new Error('Experiment parameters must be a JSON object.')
+      }
+      if (supportsServingTree && serveTree) {
+        parameters.serve_tree = true
+        parameters.target_column = target.trim()
       }
       const response = await apiFetch(apiBase + '/foundry/runs', {
         method: 'POST',
@@ -719,6 +730,8 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
               {datasets.filter(dataset => dataset.status === 'ready').map(dataset => <option key={dataset.id} value={dataset.id}>{dataset.original_filename} · {dataset.row_count.toLocaleString()} rows</option>)}
             </select>
           </label>
+          {supportsServingTree && <label><input type="checkbox" checked={serveTree} onChange={event => setServeTree(event.target.checked)} /> Train a serving tree with numeric features</label>}
+          {supportsServingTree && serveTree && <label className="foundry-field"><span>Target column</span><input required value={target} onChange={event => setTarget(event.target.value)} /></label>}
           <label className="foundry-field foundry-run-parameters">
             <span>Experiment parameters <em>JSON object · max 50 KB</em></span>
             <textarea value={runParameters} onChange={event => setRunParameters(event.target.value)} rows={3} spellCheck={false} disabled={busy} />
@@ -768,6 +781,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
         )}
       </section>
 
+      {view === 'Serving' && <ServingStudio key={projectId} api={apiBase} models={models} />}
       <section hidden={view !== 'Automations'} aria-label="Automations">
         <FoundryAutomationStudio key={projectId} apiBase={apiBase} projectId={projectId} />
       </section>

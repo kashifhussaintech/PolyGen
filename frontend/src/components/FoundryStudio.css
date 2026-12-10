@@ -229,3 +229,33 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.foundry-run-form input[type='number'],
+.foundry-run-form input:not([type]) {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #55596d;
+  border-radius: 7px;
+  background: #0d111d;
+  color: #eef0fa;
+  font: inherit;
+}
+.foundry-run-form output { color: #c6f1dc; font-weight: 600; }
+
+.foundry-serving-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.foundry-serving-actions button {
+  padding: 7px 12px;
+  color: #dfdaf8;
+  border: 1px solid #59536c;
+  border-radius: 6px;
+  background: #231f32;
+  cursor: pointer;
+}
+.foundry-registry details { overflow-wrap: anywhere; }

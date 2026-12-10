@@ -21,6 +21,7 @@ from sklearn.metrics import (
     recall_score,
 )
 from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.impute import SimpleImputer as Imputer
@@ -29,6 +30,7 @@ from sklearn.impute import SimpleImputer as Imputer
 MAX_TRAINING_FILE_BYTES = 20 * 1024 * 1024
 ALLOWED_PARAMETERS = {
     "target_column",
+    "serve_tree",
     "test_size",
     "random_state",
     "n_estimators",
@@ -180,6 +182,20 @@ def train_tabular(
             n_jobs=-1,
         )
 
+    serve_tree = parameters.get("serve_tree", False)
+    if not isinstance(serve_tree, bool):
+        raise TrainingAdapterError("serve_tree must be true or false")
+    if serve_tree:
+        if categorical_columns or not np.isfinite(X.to_numpy(dtype=float)).all():
+            raise TrainingAdapterError("Serving requires complete numeric features")
+        if "n_estimators" in parameters:
+            raise TrainingAdapterError("n_estimators applies only to random forests")
+        if max_depth and max_depth > 10:
+            raise TrainingAdapterError("Served trees support a maximum depth of 10")
+        tree_type = DecisionTreeClassifier if task_type == "classification" else DecisionTreeRegressor
+        estimator = tree_type(max_depth=max_depth or 6, min_samples_leaf=min_samples_leaf, random_state=random_state)
+        preprocessing = "passthrough"
+
     pipeline = Pipeline([("preprocess", preprocessing), ("model", estimator)])
     try:
         pipeline.fit(X_train, y_train)
@@ -213,6 +229,19 @@ def train_tabular(
 
     artifact_path = Path(output_path)
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    if serve_tree:
+        tree = estimator.tree_
+        values = tree.value[:, 0, :]
+        outputs = estimator.classes_[values.argmax(axis=1)] if task_type == "classification" else values[:, 0]
+        artifact_path = artifact_path.with_name("served-tree.json")
+        artifact_path.write_text(json.dumps({
+            "format": "polygen.tree.v1", "features": list(X.columns),
+            "left": tree.children_left.tolist(), "right": tree.children_right.tolist(),
+            "feature": tree.feature.tolist(), "threshold": tree.threshold.tolist(),
+            "output": outputs.tolist(),
+        }, allow_nan=False), encoding="utf-8")
+        return metrics, artifact_path
+
     bundle = {
         "pipeline": pipeline,
         "metadata": {

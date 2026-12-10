@@ -551,10 +551,14 @@ def heartbeat_foundry_run(
 def get_foundry_run_cancellation(
     run_id: str,
     worker_id: str,
-    lease_token: str,
+    lease_token: str | None = None,
     worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+    lease_header: str | None = Header(default=None, alias="X-PolyGen-Lease-Token"),
 ):
     _require_foundry_worker_token(worker_token)
+    lease_token = lease_header or lease_token
+    if not lease_token:
+        raise HTTPException(status_code=422, detail="Worker lease token required")
     try:
         return {"cancel_requested": foundry_runs_service.is_cancel_requested(run_id, worker_id, lease_token)}
     except LookupError as exc:
@@ -873,3 +877,49 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
         return version
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+from app.services import foundry_serving
+
+
+@router.post("/foundry/models/{model_id}/versions/{version_id}/deploy")
+def deploy_version(model_id: str, version_id: str, user=Depends(get_current_user)):
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    require_model_access(model_id, user, "admin")
+    versions = foundry_service.list_model_versions(model_id) or []
+    version = next((v for v in versions if v["id"] == version_id), None)
+    if version is None:
+        raise HTTPException(404, "Version not found")
+    try:
+        return {"version_id": version_id, "features": foundry_serving.deploy(model_id, version, user["id"])}
+    except (ValueError, UnicodeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (RuntimeError, BotoCoreError, ClientError) as exc:
+        raise HTTPException(503, "Artifact storage unavailable") from exc
+
+
+@router.post("/foundry/models/{model_id}/versions/{version_id}/predict")
+def predict_version(model_id: str, version_id: str, features: dict, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
+    tree = foundry_serving.deployed(model_id, version_id)
+    if tree is None:
+        raise HTTPException(404, "Deployment not found")
+    try:
+        return {"version_id": version_id, "prediction": foundry_serving.predict(tree, features)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/foundry/models/{model_id}/versions/{version_id}/deployment")
+def read_deployment(model_id: str, version_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
+    tree = foundry_serving.deployed(model_id, version_id)
+    return {"features": tree["features"] if tree else None, "events": foundry_serving.history(model_id, version_id)}
+
+
+@router.delete("/foundry/models/{model_id}/versions/{version_id}/deployment")
+def withdraw_deployment(model_id: str, version_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "admin")
+    foundry_serving.withdraw(model_id, version_id, user["id"])
+    return {"features": None}
