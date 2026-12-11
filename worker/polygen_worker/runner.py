@@ -160,7 +160,7 @@ def process_run(client: PolyGenClient, run: dict, lease_seconds: int = 120):
                 "sha256": digest,
                 "size_bytes": size,
             })
-            client.upload_artifact_bytes(upload, artifact_path)
+            client.upload_artifact_bytes(run_id, lease_token, upload, artifact_path)
             verification = client.verify_artifact(run_id, lease_token, upload["artifact"]["id"])
             if not verification.get("verified"):
                 raise RuntimeError("Artifact verification did not complete successfully")

@@ -289,9 +289,7 @@ def heartbeat_run(run_id, worker_id, lease_token, lease_seconds=DEFAULT_LEASE_SE
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
-        if row["lease_expires_at"] and row["lease_expires_at"] <= now:
-            raise PermissionError("Worker lease has expired; reclaim the run before continuing")
+        _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET heartbeat_at=?, lease_expires_at=?, updated_at=?
@@ -424,6 +422,8 @@ def _assert_worker_run(con, run_id, worker_id, lease_token=None):
         raise PermissionError("Worker lease token is required or invalid")
     if lease_token is not None and not row["lease_token"]:
         raise PermissionError("Worker lease token is required or invalid")
+    if row["lease_expires_at"] and row["lease_expires_at"] <= _now():
+        raise PermissionError("Worker lease has expired; reclaim the run before continuing")
     if row["status"] != "running":
         raise ValueError("Only running experiments can be completed or failed")
     return row

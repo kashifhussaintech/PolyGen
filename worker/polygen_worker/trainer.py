@@ -186,8 +186,10 @@ def train_tabular(
     if not isinstance(serve_tree, bool):
         raise TrainingAdapterError("serve_tree must be true or false")
     if serve_tree:
-        if categorical_columns or not np.isfinite(X.to_numpy(dtype=float)).all():
-            raise TrainingAdapterError("Serving requires complete numeric features")
+        if X.shape[1] > 100 or any(not isinstance(name, str) or not name for name in X.columns):
+            raise TrainingAdapterError("Serving supports at most 100 named features")
+        if categorical_columns or not (np.abs(X.to_numpy(dtype=float)) <= np.finfo(np.float32).max).all():
+            raise TrainingAdapterError("Serving requires complete numeric features within the float32 range")
         if "n_estimators" in parameters:
             raise TrainingAdapterError("n_estimators applies only to random forests")
         if max_depth and max_depth > 10:

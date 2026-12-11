@@ -1,5 +1,6 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
@@ -785,6 +786,35 @@ def create_foundry_artifact_upload(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.put("/foundry/runs/{run_id}/artifacts/{artifact_id}/content", status_code=204)
+async def upload_local_artifact(
+    run_id: str,
+    artifact_id: str,
+    request: Request,
+    worker_id: str = Query(min_length=1, max_length=120),
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+    lease_token: str = Header(alias="X-PolyGen-Lease-Token", min_length=32, max_length=256),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = await run_in_threadpool(foundry_runs_service.get_leased_run, run_id, worker_id, lease_token)
+        scope = (run["project_id"], run_id, artifact_id, worker_id)
+        expected_size = await run_in_threadpool(foundry_artifacts_service.local_upload_size, *scope)
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > expected_size:
+                raise HTTPException(status_code=413, detail="Upload exceeds the registered artifact size")
+            content.extend(chunk)
+        await run_in_threadpool(foundry_runs_service.get_leased_run, run_id, worker_id, lease_token)
+        await run_in_threadpool(foundry_artifacts_service.store_local_upload, *scope, bytes(content))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/foundry/runs/{run_id}/artifacts/{artifact_id}/verify")
 def verify_foundry_artifact_upload(
     run_id: str,
@@ -846,13 +876,12 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
     if artifact_reference is None:
         raise HTTPException(status_code=409, detail="The experiment's model artifact is not verified")
     try:
-        # Re-hash the R2 object at promotion time. A still-valid presigned PUT
-        # URL must not be able to replace an artifact after worker completion.
+        # Re-hash the stored bytes before creating a promoted version.
         artifact = foundry_artifacts_service.verify_upload(
             run["project_id"], run_id, artifact_reference["id"], artifact_reference["worker_id"]
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=409, detail="The verified model artifact is no longer present in R2") from exc
+        raise HTTPException(status_code=409, detail="The verified model artifact is no longer in storage") from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail="The model artifact failed its promotion-time integrity check") from exc
     except RuntimeError as exc:
@@ -893,6 +922,8 @@ def deploy_version(model_id: str, version_id: str, user=Depends(get_current_user
         raise HTTPException(404, "Version not found")
     try:
         return {"version_id": version_id, "features": foundry_serving.deploy(model_id, version, user["id"])}
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "The verified model artifact is no longer in storage") from exc
     except (ValueError, UnicodeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     except (RuntimeError, BotoCoreError, ClientError) as exc:
