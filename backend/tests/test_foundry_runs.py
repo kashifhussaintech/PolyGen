@@ -1,6 +1,55 @@
+import hashlib
+
 import pytest
+from fastapi.testclient import TestClient
 
 from app.services import foundry, foundry_datasets, foundry_runs
+
+
+def test_local_artifact_upload_requires_current_lease_and_verified_bytes(run_context, monkeypatch):
+    from app.api import routes
+    from app.main import app
+    from app.services import foundry_artifacts
+
+    _, model = run_context
+    monkeypatch.setattr(routes, "FOUNDRY_WORKER_TOKEN", "test-worker-token")
+    monkeypatch.setattr(foundry_artifacts, "FOUNDRY_LOCAL_TREES", True)
+    monkeypatch.setattr(foundry_artifacts, "DATABASE_PATH", foundry_runs.DATABASE_PATH)
+    run = foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1")
+    claim = foundry_runs.claim_next_run("worker-a")
+    client = TestClient(app)
+    headers = {"X-PolyGen-Worker-Token": "test-worker-token", "X-PolyGen-Lease-Token": claim["lease_token"]}
+    lease = {"worker_id": "worker-a", "lease_token": claim["lease_token"]}
+    data = b'{"format":"polygen.tree.v1"}'
+    response = client.post(
+        f"/api/foundry/runs/{run['id']}/artifacts",
+        headers=headers,
+        json={**lease, "filename": "served-tree.json", "size_bytes": len(data),
+              "sha256": hashlib.sha256(data).hexdigest()},
+    )
+    assert response.status_code == 201
+    artifact = response.json()["artifact"]
+    assert artifact["storage_provider"] == "sqlite"
+    artifact_url = f"/api/foundry/runs/{run['id']}/artifacts/{artifact['id']}"
+    content_url = artifact_url + "/content"
+    params = {"worker_id": "worker-a"}
+
+    invalid_lease = {**headers, "X-PolyGen-Lease-Token": "x" * 32}
+    assert client.put(content_url, params=params, headers=invalid_lease, content=data).status_code == 403
+    assert client.put(content_url, params=params, headers=headers, content=data + b"x").status_code == 413
+    assert client.put(content_url, params=params, headers=headers, content=b"x" * len(data)).status_code == 422
+    assert client.post(artifact_url + "/verify", headers=headers, json=lease).status_code == 409
+    for _ in range(2):
+        assert client.put(content_url, params=params, headers=headers, content=data).status_code == 204
+    verified = client.post(artifact_url + "/verify", headers=headers, json=lease)
+    assert verified.status_code == 200
+    assert verified.json()["verified"] is True
+    with foundry_artifacts.open_artifact(verified.json()["artifact"]) as stream:
+        assert stream.read() == data
+    with foundry_runs._connect() as con:
+        con.execute("UPDATE foundry_experiment_runs SET lease_expires_at=? WHERE id=?",
+                    ("2000-01-01T00:00:00+00:00", run["id"]))
+    assert client.put(content_url, params=params, headers=headers, content=data).status_code == 403
 
 
 @pytest.fixture

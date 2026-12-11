@@ -198,7 +198,18 @@ class PolyGenClient:
         result = self._json(response)
         return result, digest.hexdigest(), size
 
-    def upload_artifact_bytes(self, upload: dict, artifact_path: str | Path):
+    def upload_artifact_bytes(self, run_id: str, lease_token: str, upload: dict, artifact_path: str | Path):
+        if upload["artifact"].get("storage_provider") == "sqlite":
+            artifact_id = upload["artifact"]["id"]
+            with Path(artifact_path).open("rb") as stream:
+                response = self.api.put(
+                    f"foundry/runs/{run_id}/artifacts/{artifact_id}/content",
+                    params={"worker_id": self.worker_id},
+                    headers=self._lease_headers(lease_token),
+                    content=stream,
+                )
+            self._json(response)
+            return
         with httpx.Client(timeout=httpx.Timeout(600, connect=30), follow_redirects=True) as uploader:
             with Path(artifact_path).open("rb") as stream:
                 response = uploader.put(

@@ -125,6 +125,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
   const [loading, setLoading] = useState(true)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const hasActiveRuns = runs.some(run => run.status === 'queued' || run.status === 'running')
   const projectLoadSequenceRef = useRef(0)
   const previewRequestSequenceRef = useRef(0)
   const trackingRequestSequenceRef = useRef(0)
@@ -228,6 +229,34 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
 
   useEffect(() => { void loadProjects() }, [])
   useEffect(() => { void loadProjectData(projectId) }, [projectId])
+  useEffect(() => {
+    if (view !== 'Experiments' || !projectId || !hasActiveRuns) return
+    const controller = new AbortController()
+    const url = apiBase + '/foundry/runs?project_id=' + encodeURIComponent(projectId)
+    let timer: ReturnType<typeof setTimeout>
+
+    async function poll() {
+      try {
+        const response = await authenticatedFetch(url, { signal: controller.signal }, apiBase)
+        const result = await readResponse<{ items: ExperimentRun[] }>(response)
+        if (controller.signal.aborted) return
+        const updates = new Map(result.items.map(run => [run.id, run]))
+        setRuns(current => current.map(run =>
+          run.status === 'queued' || run.status === 'running' ? updates.get(run.id) ?? run : run,
+        ))
+      } catch {
+        // A temporary connection failure should not discard the last known statuses.
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 2500)
+      }
+    }
+
+    timer = setTimeout(() => void poll(), 2500)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [apiBase, hasActiveRuns, projectId, view])
 
   async function createProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -371,7 +400,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       })
       const run = await readResponse<ExperimentRun>(response)
       setRuns(current => [run, ...current.filter(item => item.id !== run.id)])
-      setNotice('Experiment queued. It will wait for a configured compute worker; no training is running yet.')
+      setNotice('Experiment submitted to the worker queue.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not queue experiment')
     } finally {

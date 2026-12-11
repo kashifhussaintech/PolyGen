@@ -25,7 +25,7 @@ def test_deployment_integrity_and_audited_withdrawal(tmp_path, monkeypatch):
     payload = json.dumps(dict(format="polygen.tree.v1", features=["x"], left=[-1],
                               right=[-1], feature=[-2], threshold=[-2], output=["red"])).encode()
     digest = hashlib.sha256(payload).hexdigest()
-    artifact = {"filename": "served-tree.json", "storage_key": "key", "verified_sha256": digest,
+    artifact = {"filename": "served-tree.json", "storage_provider": "cloudflare_r2", "storage_key": "key", "verified_sha256": digest,
                 "verified_size_bytes": len(payload)}
     monkeypatch.setattr(serving, "DATABASE_PATH", tmp_path / "model.db")
     monkeypatch.setattr(serving.artifacts, "get_verified_artifact", lambda *_: artifact)

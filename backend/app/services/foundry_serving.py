@@ -63,11 +63,11 @@ def deploy(model_id, version, actor_id):
     if existing:
         return existing["features"]
     artifact = artifacts.get_verified_artifact(version["source_run_id"], version["artifact_id"])
-    if not artifact or artifact["filename"] != "served-tree.json" or artifact["verified_size_bytes"] > 1024 * 1024:
+    if (not artifact or artifact["filename"] != artifacts.SERVING_TREE_FILENAME
+            or artifact["verified_size_bytes"] > artifacts.MAX_SERVING_TREE_BYTES):
         raise ValueError("Promote a verified serving tree of at most 1 MiB")
-    body = artifacts._r2_client().get_object(Bucket=artifacts.R2_BUCKET, Key=artifact["storage_key"])["Body"]
-    with closing(body):
-        data = body.read(1024 * 1024 + 1)
+    with closing(artifacts.open_artifact(artifact)) as body:
+        data = body.read(artifacts.MAX_SERVING_TREE_BYTES + 1)
     digest = hashlib.sha256(data).hexdigest()
     if len(data) != artifact["verified_size_bytes"] or digest != artifact["verified_sha256"]:
         raise ValueError("Artifact failed deployment integrity verification")
