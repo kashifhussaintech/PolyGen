@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes import router
@@ -36,4 +36,9 @@ async def private_headers(request, call_next):
 async def private_validation(request, exc):
     if request.url.path.rstrip("/") == "/api/auth/login":
         return JSONResponse({"detail": "Invalid sign-in fields."}, status_code=422)
-    return await request_validation_exception_handler(request, exc)
+    # Pydantic validation errors include the submitted input by default.  Avoid
+    # reflecting credentials, private prompts, or other user data into logs
+    # and clients while retaining field locations and useful error messages.
+    errors = [{key: value for key, value in error.items() if key not in {"input", "ctx"}}
+              for error in exc.errors()]
+    return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
