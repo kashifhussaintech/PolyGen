@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, PropsWithChildren } from 'react'
 import { clearSession, loadCurrentUser, onSignOut, saveSession, signOut, type PolyGenUser } from '../lib/auth'
 import './FoundryAuthGate.css'
-import { isAndroid } from '../apiBase'
+import { isAndroid, usbStudio } from '../apiBase'
 import { SERVER_KEY } from '../server'
 
 export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{apiBase:string}>) {
@@ -53,7 +53,8 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
     <section className="foundry-auth-card">
       <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
       <h2>Owner sign-in</h2>
-      {isAndroid && <p className="server-choice">{new URL(apiBase).host}
+      {usbStudio && <p className="server-choice">USB · Keep your PC connected and the Studio server running.</p>}
+      {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
         <button type="button" disabled={busy} onClick={() => {
           clearSession()
           localStorage.removeItem(SERVER_KEY)

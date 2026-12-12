@@ -22,6 +22,11 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Opt-in development variant. Never add the host certificate to release resources.
+    if (project.hasProperty('polygenUsb')) {
+        sourceSets.debug.setRoot('src/usb')
+        buildTypes.debug.applicationIdSuffix = '.usb'
+    }
     buildTypes {
         release {
             minifyEnabled true

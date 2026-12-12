@@ -2,7 +2,24 @@
 
 The debug app packages the Studio interface for Android 8.0 and later. It uses the Studio API for sign-in, jobs, assets and Foundry. Generation and training still run on the configured server and workers. The phone renders the preview.
 
-## Connect to your Studio
+## Windows USB development
+
+Use this mode to run the API on your PC without opening a LAN port. The regular GitHub APK cannot authenticate your PC's development certificate. Build the separate **PolyGen USB** app once on that PC. No system certificate installation is required.
+
+1. Open the updated repository in VS Code. Preserve any local Android, package, environment and database changes. Use a separate worktree if those files would conflict. A new worktree uses a separate database unless configured to point at your existing data. Check the database location before enrolling. Use the same backend environment settings and generation provider as desktop Studio.
+2. Install Python 3.11, Node 24, JDK 21, Android Platform 37.0, Build Tools 37 and platform tools. Connect one phone by USB and authorize USB debugging for your PC.
+3. In PowerShell at the repository root run the following command. It prepares the Python environment, offers local owner enrollment if needed, builds and installs the paired debug APK, opens the ADB reverse mapping and starts the HTTPS API.
+
+```powershell
+.\scripts\android-usb.ps1 -Rebuild
+```
+
+4. Leave the terminal running, open **PolyGen USB** and sign in with your password and a fresh authenticator code. The app uses `https://127.0.0.1:8843/api` through USB automatically. Try a small generation, open the result and save the GLB with the document picker. Provider configuration and GPU availability still determine generation time.
+5. Sign out before disconnecting. Press Ctrl+C to stop the API and remove the reverse mapping. On future connections run `.\scripts\android-usb.ps1` without the rebuild flag. Rebuild after updates, changing PCs or replacing your certificate. If the terminal was terminated unexpectedly, verify `adb -d reverse --list` before removing an abandoned PolyGen mapping with `adb -d reverse --remove tcp:8843`.
+
+The USB app has its own ID, `com.polygen.studio.usb`, so your original app stays installed. Protect the private key under `%LOCALAPPDATA%\PolyGen\usb`. Only the public certificate is packaged and trusted for the loopback address. The script restricts the API origin to the Android WebView and binds the server only to PC loopback. Use a trusted PC and disable USB debugging when you finish.
+
+## Connect the standard app to a private HTTPS server
 
 1. Follow [owner enrollment](OWNER.md) on the computer running the Studio API. Keep the API on loopback behind a trusted HTTPS proxy reachable over your private network. Forward the /api path unchanged. Allow the Android WebView origin `https://localhost` in `POLYGEN_CORS_ORIGINS` alongside any required Studio web origin.
 2. From the phone on that network, open your Studio domain with `/api/health` appended. Verify a valid certificate and a healthy response from `polygen-api`. A website-only deployment cannot serve Studio requests.

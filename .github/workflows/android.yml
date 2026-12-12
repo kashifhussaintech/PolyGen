@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, mobile/android-performance]
-    paths: ['frontend/**', '.github/workflows/android.yml']
+    paths: ['frontend/**', 'scripts/*usb*', '.github/workflows/android.yml']
 permissions:
   contents: read
 jobs:
@@ -37,3 +37,18 @@ jobs:
           path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+      - name: Check PC-specific USB debug build
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          python3 -m venv "$RUNNER_TEMP/usb"
+          source "$RUNNER_TEMP/usb/bin/activate"
+          pip install "cryptography>=43,<51"
+          python ../scripts/android_usb.py --prepare
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          cp "android/$apk" "$RUNNER_TEMP/standard.apk"
+          VITE_POLYGEN_USB=1 npm run cap:sync
+          cd android
+          bash gradlew --no-daemon -Pandroid.builder.sdkDownload=false -PpolygenUsb :app:assembleDebug
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          python ../../scripts/check_usb_build.py "$RUNNER_TEMP/standard.apk" "$apk"
