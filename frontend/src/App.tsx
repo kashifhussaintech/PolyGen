@@ -51,21 +51,30 @@ export default function App() {
   const activeAsset = assets.find(asset => asset.id === selectedAssetId) ?? assets[0]
   const previewId = tab === 'create' ? activeAsset?.id : undefined
   const visibleAssets = filterAndSortAssets(assets, { query: assetSearch, quality: qualityFilter, sort: assetSort })
-  const [activeAssetUrl, setAssetUrl] = useState<string>()
+  // Keep only the last small preview in this signed-in component. Release the
+  // renderer and its object URL when navigating away, even for cached models.
+  const previewCache = useRef<{ id: string, data: Blob } | null>(null)
+  const [preview, setPreview] = useState<{id: string, url: string}>()
+  const activeAssetUrl = preview && preview.id === previewId ? preview.url : undefined
   useEffect(() => {
+    setPreview(undefined)
+    if (!previewId) return
     const abort = new AbortController()
     let local: string | undefined
-    setAssetUrl(undefined)
-    if (previewId) void apiFetch(API + '/assets/' + encodeURIComponent(previewId) + '/download', {signal: abort.signal})
-      .then(response => {
+    async function load(id: string) {
+      let cached = previewCache.current
+      if (cached?.id !== id) {
+        previewCache.current = null
+        const response = await apiFetch(API + '/assets/' + encodeURIComponent(id) + '/download', {signal: abort.signal})
         if (!response.ok) throw new Error()
-        return response.blob()
-      }).then(blob => {
-        if (!abort.signal.aborted) {
-          local = URL.createObjectURL(blob)
-          setAssetUrl(local)
-        }
-      }).catch(() => { if (!abort.signal.aborted) setNotice('Could not load this asset.') })
+        cached = {id, data: await response.blob()}
+      }
+      if (abort.signal.aborted) return
+      if (cached.data.size <= 16 * 1024 * 1024) previewCache.current = cached
+      local = URL.createObjectURL(cached.data)
+      setPreview({id, url:local})
+    }
+    void load(previewId).catch(() => { if (!abort.signal.aborted) setNotice('Could not load this asset.') })
     return () => { abort.abort(); if (local) URL.revokeObjectURL(local) }
   }, [previewId])
 
