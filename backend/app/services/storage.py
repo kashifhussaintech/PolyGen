@@ -57,14 +57,11 @@ def get_asset_path(filename: str) -> Path:
     return path
 
 
-def create_presigned_download(object_key: str, filename: str) -> str:
+def open_cloud_asset(object_key: str):
     if not (R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY and R2_ENDPOINT):
         raise RuntimeError("Cloudflare R2 is not configured")
     import boto3
     client = boto3.client("s3", endpoint_url=R2_ENDPOINT,
         aws_access_key_id=R2_ACCESS_KEY_ID, aws_secret_access_key=R2_SECRET_ACCESS_KEY,
         region_name="auto")
-    return client.generate_presigned_url("get_object", Params={
-        "Bucket": R2_BUCKET, "Key": object_key,
-        "ResponseContentDisposition": f'attachment; filename="{Path(filename).name}"',
-    }, ExpiresIn=300)
+    return client.get_object(Bucket=R2_BUCKET, Key=object_key)["Body"]

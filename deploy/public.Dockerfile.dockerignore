@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/app/
+!backend/app/**/*.py
+!backend/requirements.txt
+!site/
+!site/build.py
+!site/home.html
+!site/site.js
+!site/site.css
+!site/share.png
+!site/mark.svg

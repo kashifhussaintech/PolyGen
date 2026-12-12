@@ -14,7 +14,7 @@ from app.main import app
 
 
 @pytest.fixture
-def foundry_client(tmp_path, monkeypatch):
+def foundry_client(tmp_path, monkeypatch, owner_headers):
     database = tmp_path / "foundry-test.db"
     storage = tmp_path / "datasets"
     monkeypatch.setattr(foundry, "DATABASE_PATH", database)
@@ -30,7 +30,7 @@ def foundry_client(tmp_path, monkeypatch):
     )
     tenancy.grant_project_role(project["id"], tokens["user"]["id"], "owner")
     client = TestClient(app)
-    client.headers.update({"Authorization": "Bearer " + tokens["access_token"]})
+    client.headers.update(owner_headers("dataset-owner@example.test", "Dataset-owner-password-123!"))
     return client, project, storage
 
 

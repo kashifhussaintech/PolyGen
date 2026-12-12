@@ -1,0 +1,10 @@
+{$SITE_HOST} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    request_body {
+        max_size 64KB
+    }
+    reverse_proxy public:8080 {
+        header_up X-Forwarded-For {remote_host}
+    }
+}

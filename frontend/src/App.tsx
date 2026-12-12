@@ -5,17 +5,34 @@ const FoundryStudio = lazy(() => import('./components/FoundryStudio'))
 import type { Asset, Job } from './types'
 import { findNewlyCompletedJob, snapshotJobStatuses } from './job-completion'
 import { isPromptValid } from './prompt'
+import { authenticatedFetch } from './lib/auth'
+import { optimizeReference } from './optimize'
 import { validateImageFile } from './image'
 import { filterAndSortAssets } from './asset-library'
 import type { AssetQualityFilter, AssetSort } from './asset-library'
 
 const API = import.meta.env.VITE_API_BASE_URL || '/api'
+const website = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined
+const apiFetch = (input: string, init?: RequestInit) => authenticatedFetch(input, init, API)
 const examples = ['A low-poly sci-fi rover with chunky wheels', 'A cozy Japanese tea house, stylized game asset', 'A floating crystal with glowing cyan edges']
 
 export default function App() {
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState<'text'|'image'>('text')
   const [imageFile, setImageFile] = useState<File | null>(null)
+  const [optimizing, setOptimizing] = useState(false)
+  async function optimize(file: File) {
+    setOptimizing(true)
+    try {
+      const result = await optimizeReference(file)
+      setImageFile(current => current === file ? result : current)
+      setNotice(file === result ? 'Kept the original file.' : 'Compressed locally. Re-select the file to use the original.')
+    } catch {
+      setNotice('Compression unavailable. Original kept.')
+    } finally {
+      setOptimizing(false)
+    }
+  }
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const [jobs, setJobs] = useState<Job[]>([])
@@ -26,10 +43,38 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('Workspace ready')
-  const [tab, setTab] = useState<'create'|'library'|'foundry'>('create')
+  const [tab, setTab] = useState<'create'|'library'|'foundry'>(window.location.hash === '#foundry' ? 'foundry' : 'create')
   const activeAsset = assets.find(asset => asset.id === selectedAssetId) ?? assets[0]
   const visibleAssets = filterAndSortAssets(assets, { query: assetSearch, quality: qualityFilter, sort: assetSort })
-  const activeAssetUrl = activeAsset ? `${API}/assets/${activeAsset.id}/download` : undefined
+  const [activeAssetUrl, setAssetUrl] = useState<string>()
+  useEffect(() => {
+    const abort = new AbortController()
+    let local: string | undefined
+    setAssetUrl(undefined)
+    if (activeAsset) void apiFetch(API + '/assets/' + encodeURIComponent(activeAsset.id) + '/download', {signal: abort.signal})
+      .then(response => {
+        if (!response.ok) throw new Error()
+        return response.blob()
+      }).then(blob => {
+        if (!abort.signal.aborted) {
+          local = URL.createObjectURL(blob)
+          setAssetUrl(local)
+        }
+      }).catch(() => { if (!abort.signal.aborted) setNotice('Could not load this asset.') })
+    return () => { abort.abort(); if (local) URL.revokeObjectURL(local) }
+  }, [activeAsset?.id])
+
+  async function downloadAsset(id: string) {
+    try {
+      const response = await apiFetch(API + '/assets/' + encodeURIComponent(id) + '/download')
+      if (!response.ok) throw new Error()
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(await response.blob())
+      link.download = 'PolyGen-' + id + '.glb'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    } catch { setNotice('Unable to download the selected asset.') }
+  }
   const [health, setHealth] = useState<'checking'|'online'|'offline'>('checking')
   const [providerReady, setProviderReady] = useState(false)
   const [storageMode, setStorageMode] = useState('local')
@@ -37,7 +82,7 @@ export default function App() {
 
   async function refresh() {
     try {
-      const [h, j, a, p] = await Promise.all([fetch(`${API}/health`), fetch(`${API}/jobs`), fetch(`${API}/assets`), fetch(`${API}/providers`)])
+      const [h, j, a, p] = await Promise.all([apiFetch(`${API}/health`), apiFetch(`${API}/jobs`), apiFetch(`${API}/assets`), apiFetch(`${API}/providers`)])
       if (!h.ok || !j.ok || !a.ok || !p.ok) throw new Error('API unavailable')
       setHealth('online')
       const provider = await p.json()
@@ -71,12 +116,12 @@ export default function App() {
     try {
       let response: Response
       if (mode === 'text') {
-        response = await fetch(`${API}/jobs`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
+        response = await apiFetch(`${API}/jobs`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ prompt }) })
       } else {
         if (!selectedImage) return
         const form = new FormData()
         form.append('image', selectedImage)
-        response = await fetch(`${API}/jobs/image`, { method: 'POST', body: form })
+        response = await apiFetch(`${API}/jobs/image`, { method: 'POST', body: form })
       }
       const data = await response.json()
       if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not submit job')
@@ -128,21 +173,23 @@ export default function App() {
                 <div className="examples-label">TRY AN EXAMPLE</div><div className="example-list">{examples.map(x=><button key={x} onClick={()=>setPrompt(x)}>{x}<ArrowUpRight size={13}/></button>)}</div>
               </> : <div className="image-input">
                 {imagePreview ? <div className="image-preview"><img src={imagePreview} alt="Reference upload preview"/><div className="image-preview-meta"><b>{imageFile?.name}</b><small>{imageFile ? `${(imageFile.size/1024/1024).toFixed(2)} MB · ${imageFile.type || 'image'}` : ''}</small></div><button type="button" className="image-remove" title="Remove image" onClick={()=>{setImageFile(null);if(imageInputRef.current)imageInputRef.current.value='';setNotice('Image removed. Upload another reference image.')}}><X size={15}/></button></div> : <label className="image-dropzone"><ImagePlus size={28}/><b>Choose a reference image</b><span>PNG, JPG or WebP · up to 10 MB</span><input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={event=>{const file=event.target.files?.[0];if(!file){setImageFile(null);return}const error=validateImageFile(file);if(error){setImageFile(null);event.target.value='';setNotice(error);return}setImageFile(file);setNotice('Reference image ready. Generate a 3D asset when ready.')}}/></label>}
+                {imageFile && <button type="button" className="subtle-button" disabled={busy || optimizing}
+                  onClick={() => void optimize(imageFile)}>{optimizing ? 'Optimizing…' : 'Compress locally · WebP'}</button>}
                 <p className="image-guidance">Shap-E image300M reconstructs a single 3D object from one reference view. Use a clear, isolated subject.</p>
               </div>}
-              <button className="generate-button" onClick={generate} disabled={busy||(mode==='text'?!isPromptValid(prompt):!imageFile)}><span>{busy?<LoaderCircle className="spin" size={17}/>:<Sparkles size={17}/>}</span>{busy?'Submitting…':mode==='text'?'Generate 3D asset':'Generate from image'}<span className="generate-shortcut">↵</span></button>
+              <button className="generate-button" onClick={generate} disabled={busy||optimizing||(mode==='text'?!isPromptValid(prompt):!imageFile)}><span>{busy?<LoaderCircle className="spin" size={17}/>:<Sparkles size={17}/>}</span>{busy?'Submitting…':mode==='text'?'Generate 3D asset':'Generate from image'}<span className="generate-shortcut">↵</span></button>
               <div className="provider-note"><span className="tiny-pulse"/> {health!=='online'?'Start the backend to submit a generation request':providerReady?'ZeroGPU provider connected · '+storageMode+' storage': 'Configure POLYGEN_HF_SPACE_ID to enable cloud generation'}</div>
             </div>
             <div className="panel jobs-panel"><div className="section-title"><div><h2>Recent generations</h2><p>Your latest asset requests</p></div><button className="text-button" onClick={refresh}>Refresh <Activity size={13}/></button></div>
               {jobs.length===0?<div className="empty-state"><div className="empty-icon"><Box size={20}/></div><b>No generations yet</b><span>Your submitted jobs will appear here.</span></div>:<div className="job-list">{jobs.slice(0,5).map(job=><div className="job-row" key={job.id}><div className="job-thumb">{job.input_type==='image'?<ImagePlus size={18}/>:<Cuboid size={18}/>}</div><div className="job-info"><b>{job.input_type==='image'?(job.image_filename??job.prompt):job.prompt}</b><small>{job.input_type==='image'?'image → 3D':'text → 3D'} · {job.provider} · {new Date(job.created_at).toLocaleString()}</small></div><span className={`job-status ${job.status}`}>{job.status}</span></div>)}</div>}
             </div>
           </div>
-          <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit Â· Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Suspense fallback={<div role="status" className="scene-loading">Loading 3D viewport…</div>}><Scene modelUrl={activeAssetUrl}/></Suspense><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit Â· Zoom Â· Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
-            <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Input</b><small>Text prompt or reference image</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Shap-E text300M / image300M</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation Â· optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB Â· GLTF Â· asset metadata</small></div><em>Queued</em></div></div></div>
+          <div className="right-column"><div className="panel viewport-panel"><div className="viewport-head"><div><span className="live-dot"/> <b>3D VIEWPORT</b></div><div className="viewport-actions"><span>Perspective</span><button title="Reset view" onClick={()=>setNotice('Drag to orbit · Scroll to zoom')}><Command size={14}/></button></div></div><div className="scene-wrap"><Suspense fallback={<div role="status" className="scene-loading">Loading 3D viewport…</div>}><Scene modelUrl={activeAssetUrl}/></Suspense><div className="scene-caption"><span>PREVIEW SCENE</span><span>Orbit · Zoom · Inspect</span></div></div><div className="viewport-foot"><div><span className="muted-label">ACTIVE MODEL</span><b>{activeAsset?.name ?? 'Preview object'}</b></div><div><span className="muted-label">FORMAT</span><b>GLB / GLTF</b></div><div><span className="muted-label">STATUS</span><b className="waiting"><i/> {activeAsset ? 'Asset loaded' : 'Waiting for asset'}</b></div></div></div>
+            <div className="panel pipeline-panel"><div className="section-title"><div><h2>Pipeline overview</h2><p>From prompt to production-ready asset</p></div><Gauge size={18} className="dim-icon"/></div><div className="pipeline-steps"><div className="pipeline-step done"><span><Check size={13}/></span><div><b>Input</b><small>Text prompt or reference image</small></div><em>Ready</em></div><div className="pipeline-step"><span>2</span><div><b>AI generation</b><small>Shap-E text300M / image300M</small></div><em>Awaiting</em></div><div className="pipeline-step"><span>3</span><div><b>Mesh processing</b><small>Geometry validation · optimization</small></div><em>Queued</em></div><div className="pipeline-step"><span>4</span><div><b>Export & library</b><small>GLB · GLTF · asset metadata</small></div><em>Queued</em></div></div></div>
           </div>
         </section>
         <div className="notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('Workspace ready')}><X size={14}/></button></div>
-      </div> : tab==='library' ? <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div className="library-count"><b>{visibleAssets.length} of {assets.length} assets</b><span> · Stored in this workspace</span></div><div className="library-filters"><label className="search-box"><Search size={15}/><input aria-label="Search assets" value={assetSearch} onChange={event=>setAssetSearch(event.target.value)} placeholder="Search assets…" /></label><label className="library-filter"><span>Quality</span><select aria-label="Filter by quality" value={qualityFilter} onChange={event=>setQualityFilter(event.target.value as AssetQualityFilter)}><option value="all">All quality</option><option value="strong">Strong</option><option value="review">Review</option><option value="attention">Needs attention</option><option value="unavailable">Unavailable</option></select></label><label className="library-filter"><span>Sort</span><select aria-label="Sort assets" value={assetSort} onChange={event=>setAssetSort(event.target.value as AssetSort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="quality">Quality</option></select></label></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:visibleAssets.length===0?<div className="library-empty library-no-results"><div className="empty-icon"><Search size={22}/></div><h3>No matching assets</h3><p>Try another search or change the quality filter.</p><button className="secondary-button" onClick={()=>{setAssetSearch('');setQualityFilter('all');setAssetSort('newest')}}>Clear filters</button></div>:<div className="asset-grid">{visibleAssets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} Â· {(a.size_bytes/1024).toFixed(1)} KB Â· {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}
+      </div> : tab==='library' ? <div className="content library-content"><div className="library-heading"><div><div className="eyebrow"><FolderOpen size={13}/> YOUR COLLECTION</div><h1>Asset library</h1><p>All your generated 3D assets, in one place.</p></div><div className="library-tools"><button className="secondary-button" onClick={()=>setTab('create')}><Plus size={16}/> New generation</button></div></div><div className="panel library-panel"><div className="library-toolbar"><div className="library-count"><b>{visibleAssets.length} of {assets.length} assets</b><span> · Stored in this workspace</span></div><div className="library-filters"><label className="search-box"><Search size={15}/><input aria-label="Search assets" value={assetSearch} onChange={event=>setAssetSearch(event.target.value)} placeholder="Search assets…" /></label><label className="library-filter"><span>Quality</span><select aria-label="Filter by quality" value={qualityFilter} onChange={event=>setQualityFilter(event.target.value as AssetQualityFilter)}><option value="all">All quality</option><option value="strong">Strong</option><option value="review">Review</option><option value="attention">Needs attention</option><option value="unavailable">Unavailable</option></select></label><label className="library-filter"><span>Sort</span><select aria-label="Sort assets" value={assetSort} onChange={event=>setAssetSort(event.target.value as AssetSort)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Name A–Z</option><option value="quality">Quality</option></select></label></div></div>{assets.length===0?<div className="library-empty"><div className="empty-icon"><Box size={24}/></div><h3>Your library is waiting</h3><p>Once a generation provider produces an asset, it will show up here.</p><button className="secondary-button" onClick={()=>setTab('create')}><Sparkles size={15}/> Create your first asset</button></div>:visibleAssets.length===0?<div className="library-empty library-no-results"><div className="empty-icon"><Search size={22}/></div><h3>No matching assets</h3><p>Try another search or change the quality filter.</p><button className="secondary-button" onClick={()=>{setAssetSearch('');setQualityFilter('all');setAssetSort('newest')}}>Clear filters</button></div>:<div className="asset-grid">{visibleAssets.map(a=><div className="asset-card" key={a.id}><button className="asset-open" onClick={()=>{setSelectedAssetId(a.id);setTab('create')}}><div className="asset-art"><Cuboid size={36}/></div><b>{a.name}</b><small>{a.format} · {(a.size_bytes/1024).toFixed(1)} KB · {a.storage ?? 'local'}</small></button>{a.mesh_validation ? <div className="asset-validation"><div><span>Meshes</span><b>{a.mesh_validation.mesh_count}</b></div><div><span>Vertices</span><b>{a.mesh_validation.vertex_count.toLocaleString()}</b></div><div><span>Faces</span><b>{a.mesh_validation.face_count.toLocaleString()}</b></div><small className={a.mesh_validation.is_watertight ? 'validation-good' : 'validation-note'}>{a.mesh_validation.is_watertight ? 'Watertight mesh' : 'Open mesh surface'}</small></div> : <small className="validation-note">Validation unavailable</small>}
 
 
 {a.quality_report?.available ? (
@@ -186,8 +233,8 @@ export default function App() {
     {a.quality_report?.message ?? "Quality analysis unavailable for this asset"}
   </small>
 )}
-<a className="asset-download" href={`${API}/assets/${a.id}/download`}>Download GLB <Download size={12}/></a></div>)}</div>}</div></div> : <Suspense fallback={<div className="content"><div className="panel" role="status">Loading AI Model Foundry…</div></div>}><FoundryStudio apiBase={API} /></Suspense>}
-      <footer className="footer"><span>POLYGEN <i>Â·</i> TEXT + IMAGE TO 3D WORKSPACE</span><span>Built for creators <Sparkles size={12}/></span></footer>
+<button type="button" className="asset-download" onClick={()=>void downloadAsset(a.id)}>Download GLB <Download size={12}/></button></div>)}</div>}</div></div> : <Suspense fallback={<div className="content"><div className="panel" role="status">Loading AI Model Foundry…</div></div>}><FoundryStudio apiBase={API} /></Suspense>}
+      <footer className="footer"><span>POLYGEN <i>·</i> TEXT + IMAGE TO 3D WORKSPACE</span>{website?.startsWith('https://') && <a href={website} target="_blank" rel="noopener noreferrer">About PolyGen</a>}<span>Built for creators <Sparkles size={12}/></span></footer>
     </main>
   </div>
 }

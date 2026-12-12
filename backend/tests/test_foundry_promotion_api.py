@@ -6,21 +6,10 @@ from app.main import app
 from app.services import auth
 
 
-def _headers(tmp_path, monkeypatch):
-    monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "promotion-auth.db")
-    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "promotion-api-test-secret-" + "x" * 32)
-    tokens = auth.register_user(
-        "promotion-" + str(uuid.uuid4()) + "@example.test",
-        "Promotion-api-password-123!",
-        "Promotion Tester",
-    )
-    return {"Authorization": "Bearer " + tokens["access_token"]}
-
-
-def test_run_promotion_requires_success_and_verified_artifact(tmp_path, monkeypatch):
+def test_run_promotion_requires_success_and_verified_artifact(tmp_path, monkeypatch, owner_headers):
     import app.api.routes as routes
 
-    headers = _headers(tmp_path, monkeypatch)
+    headers = owner_headers()
     run = {
         "id": "run-promote-1",
         "project_id": "project-promote-1",
@@ -63,10 +52,10 @@ def test_run_promotion_requires_success_and_verified_artifact(tmp_path, monkeypa
     assert response.json()["source_run_id"] == "run-promote-1"
 
 
-def test_run_promotion_rejects_unverified_artifact(tmp_path, monkeypatch):
+def test_run_promotion_rejects_unverified_artifact(tmp_path, monkeypatch, owner_headers):
     import app.api.routes as routes
 
-    headers = _headers(tmp_path, monkeypatch)
+    headers = owner_headers()
     run = {
         "id": "run-promote-2",
         "project_id": "project-promote-2",
@@ -91,10 +80,10 @@ def test_run_promotion_rejects_unverified_artifact(tmp_path, monkeypatch):
 
 
 
-def test_run_promotion_rejects_artifact_changed_after_completion(tmp_path, monkeypatch):
+def test_run_promotion_rejects_artifact_changed_after_completion(tmp_path, monkeypatch, owner_headers):
     import app.api.routes as routes
 
-    headers = _headers(tmp_path, monkeypatch)
+    headers = owner_headers()
     run = {
         "id": "run-promote-tampered",
         "project_id": "project-promote-tampered",

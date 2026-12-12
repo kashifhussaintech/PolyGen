@@ -1,0 +1,50 @@
+services:
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_HOST: ${SITE_HOST:?Set SITE_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    networks:
+      edge:
+        ipv4_address: 172.29.77.2
+  public:
+    build:
+      context: ..
+      dockerfile: deploy/public.Dockerfile
+      args:
+        SITE_ORIGIN: https://${SITE_HOST:?Set SITE_HOST}
+        SITE_EMAIL: ${SITE_EMAIL:?Set SITE_EMAIL}
+        STUDIO_ORIGIN: ${STUDIO_ORIGIN:-}
+        SEARCH_VERIFICATION: ${SEARCH_VERIFICATION:-}
+    networks: [edge]
+    volumes:
+      - public-data:/data
+    restart: unless-stopped
+    environment:
+      SITE_ORIGIN: https://${SITE_HOST}
+      SITE_WHATSAPP: ${SITE_WHATSAPP:-}
+      SITE_FROM: ${SITE_FROM:-}
+      SITE_INBOX: ${SITE_EMAIL}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_TEST_PRICE: ${STRIPE_TEST_PRICE:-}
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+volumes:
+  public-data:
+  certificates:
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.29.77.0/28

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import './FoundryStudio.css'
 import ServingStudio from './ServingStudio'
-import FoundryAuthGate from './FoundryAuthGate'
+
 import FoundryAutomationStudio from './FoundryAutomationStudio'
 import { authenticatedFetch } from '../lib/auth'
 
@@ -821,8 +821,8 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
 
 export default function FoundryStudio({ apiBase }: { apiBase: string }) {
   return (
-    <FoundryAuthGate apiBase={apiBase}>
+
       <FoundryWorkspace apiBase={apiBase} />
-    </FoundryAuthGate>
+
   )
 }

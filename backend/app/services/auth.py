@@ -355,6 +355,7 @@ def consume_rate_limit(identity, max_attempts=5, window_seconds=3600):
     now = _now()
     blocked_until = 0
     with _connection() as con:
+        con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM auth_rate_limits WHERE key_hash=?", (key_hash,)).fetchone()
         if row and row["blocked_until"] > now:
             retry_after = row["blocked_until"] - now
