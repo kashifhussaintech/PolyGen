@@ -1,13 +1,13 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, memo, useEffect, useRef, useState } from 'react'
 import type { OrbitControls as OrbitControlsType } from 'three-stdlib'
-import { Canvas } from '@react-three/fiber'
+import { Canvas, useThree } from '@react-three/fiber'
 import { createPolyGenRenderer, getRendererBackend } from '../gpu/GPURenderer'
 import GPUDiagnostics from './GPUDiagnostics'
 import {
   Bounds,
   Center,
   ContactShadows,
-  Environment,
+  AdaptiveDpr,
   OrbitControls,
   useGLTF,
 } from '@react-three/drei'
@@ -43,49 +43,46 @@ function GeneratedModel({
 }) {
   const { scene } = useGLTF(url)
 
-  const model = useMemo(() => {
-    const clone = scene.clone(true)
-
-    clone.traverse((object) => {
-      if ('material' in object && object.material) {
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material]
-
-        const clonedMaterials = materials.map((material) =>
-          material.clone()
-        )
-
-        object.material = Array.isArray(object.material)
-          ? clonedMaterials
-          : clonedMaterials[0]
-      }
-    })
-
-    return clone
-  }, [scene])
-
+  const invalidate = useThree(state => state.invalidate)
   useEffect(() => {
-    model.traverse((object) => {
-      if ('material' in object && object.material) {
-        const materials = Array.isArray(object.material)
-          ? object.material
-          : [object.material]
-
-        materials.forEach((material) => {
-          if ('wireframe' in material) {
-            material.wireframe = wireframe
-            material.needsUpdate = true
-          }
-        })
-      }
+    // Every selected asset has an exclusive local blob URL.
+    scene.traverse(object => {
+      if (!('material' in object) || !object.material) return
+      const materials = Array.isArray(object.material) ? object.material : [object.material]
+      materials.forEach(material => {
+        if ('wireframe' in material && material.wireframe !== wireframe) {
+          material.wireframe = wireframe
+          material.needsUpdate = true
+        }
+      })
     })
-  }, [model, wireframe])
+    invalidate()
+  }, [scene, wireframe, invalidate])
 
-  return <primitive object={model} />
+  useEffect(() => () => {
+    useGLTF.clear(url)
+    scene.traverse(object => {
+      if ('geometry' in object && object.geometry && typeof object.geometry === 'object' && 'dispose' in object.geometry) {
+        (object.geometry as {dispose():void}).dispose()
+      }
+      if (!('material' in object) || !object.material) return
+      const materials = Array.isArray(object.material) ? object.material : [object.material]
+      materials.forEach(material => {
+        for (const value of Object.values(material)) {
+          if (value && typeof value === 'object' && 'isTexture' in value) {
+            (value as {isTexture:boolean, dispose():void}).dispose()
+          }
+        }
+        material.dispose()
+      })
+    })
+  }, [scene, url])
+  return <primitive object={scene} />
 }
 
-export default function Scene({ modelUrl }: { modelUrl?: string }) {
+const compact = window.matchMedia('(pointer: coarse), (max-width: 760px)').matches
+
+function Scene({ modelUrl }: { modelUrl?: string }) {
   const controls = useRef<OrbitControlsType>(null)
 
   const [wireframe, setWireframe] = useState(false)
@@ -102,11 +99,13 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
       <div className="scene-stage">
         <Canvas
           camera={{ position: [3.2, 2.4, 4.2], fov: 42 }}
-          shadows
-          dpr={[1, 1.5]}
+          frameloop="demand"
+          dpr={[1, compact ? 1.15 : 1.5]}
+          performance={{ min: 0.72, debounce: 180 }}
           gl={(props) =>
             createPolyGenRenderer({
               canvas: props.canvas as HTMLCanvasElement,
+              compact,
             })
           }
           onCreated={({ gl }) =>
@@ -120,7 +119,6 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
           <directionalLight
             position={[4, 6, 5]}
             intensity={2.2}
-            castShadow
           />
 
           <directionalLight
@@ -128,7 +126,8 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
             intensity={0.65}
           />
 
-          <Environment preset="city" />
+          <hemisphereLight args={['#e4ecff', '#767094', 1.15]} />
+          <AdaptiveDpr />
 
           <Suspense fallback={<PlaceholderModel />}>
             {modelUrl ? (
@@ -143,6 +142,8 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
             ) : (
               <PlaceholderModel />
             )}
+            {!compact && <ContactShadows key={modelUrl ?? 'base'} frames={1} resolution={256}
+              position={[0, -1.12, 0]} opacity={0.35} scale={5} blur={2.5} />}
           </Suspense>
 
           <gridHelper
@@ -150,15 +151,9 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
             position={[0, -1.15, 0]}
           />
 
-          <ContactShadows
-            position={[0, -1.12, 0]}
-            opacity={0.35}
-            scale={5}
-            blur={2.5}
-          />
-
           <OrbitControls
             ref={controls}
+            regress
             makeDefault
             enableDamping
             dampingFactor={0.08}
@@ -201,3 +196,4 @@ export default function Scene({ modelUrl }: { modelUrl?: string }) {
     </>
   )
 }
+export default memo(Scene)

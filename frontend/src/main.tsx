@@ -1,11 +1,14 @@
 import React from 'react'
+import { API } from './apiBase'
+import { MobileServer } from './components/MobileServer'
 import ReactDOM from 'react-dom/client'
 import FoundryAuthGate from './components/FoundryAuthGate'
 const App = React.lazy(() => import('./App'))
 import './styles.css'
+import './mobile.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><FoundryAuthGate apiBase={import.meta.env.VITE_API_BASE_URL || '/api'}>
+  <React.StrictMode>{API ? <FoundryAuthGate apiBase={API}>
     <React.Suspense fallback={<div role="status">Opening Studio…</div>}><App /></React.Suspense>
-  </FoundryAuthGate></React.StrictMode>,
+  </FoundryAuthGate> : <MobileServer />}</React.StrictMode>,
 )

@@ -1,0 +1,54 @@
+.small-label {display:none}
+.foundry-auth-toolbar {padding:calc(8px + env(safe-area-inset-top)) 18px 8px}
+.foundry-auth-stage {min-height:100dvh;padding-top:calc(30px + env(safe-area-inset-top))}
+.scene-stage canvas {touch-action:none}
+@media(max-width:760px) {
+  body, input, textarea, select, button {font-family:system-ui,sans-serif}
+  .foundry-auth-stage .foundry-auth-card input {font-size:16px}
+  .app-shell {display:block;min-height:auto;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+  .app-shell .sidebar {
+    position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);
+    min-height:0;width:100%;padding:6px 10px calc(6px + env(safe-area-inset-bottom));
+    background:#101421;border-top:1px solid #32384c;border-right:none
+  }
+  .app-shell .sidebar > :not([data-tab]),.app-shell .sidebar .wide-label,.sidebar .nav-count,.sidebar .nav-shortcut {display:none}
+  .sidebar button.nav-item[data-tab] {
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-height:52px;font:600 12px/1.2 system-ui;color:#b1b9ce;margin:0;padding:2px;gap:4px
+  }
+  .sidebar .small-label {display:inline}
+  .sidebar button.nav-item[data-tab].active {color:#dfd5ff;background:#302953}
+  .sidebar button.nav-item[data-tab] svg {width:19px;height:19px}
+  .app-shell .notice {bottom:calc(72px + env(safe-area-inset-bottom));font-size:12px}
+  .main .content {padding:18px 14px;min-width:0;overflow-wrap:anywhere}
+  .main .studio-grid,.main .right-column,.main .foundry-workspace-grid {grid-template-columns:minmax(0,1fr)}
+  .main .studio-grid > *, .main .right-column > *, .main .foundry-heading > *, .foundry-content input, .foundry-field {min-width:0;max-width:100%}
+  .main .topbar {height:46px;min-height:46px;padding:0 14px}
+  .main .top-avatar,.main .breadcrumbs>span,.main .breadcrumbs>b,.main .heading-chip {display:none}
+  .main .api-status {font-size:11px}
+  .main .page-heading h1, .main .foundry-heading h1 {font:700 29px/1.1 system-ui;letter-spacing:-1px}
+  .main .page-heading p,.main .foundry-heading p,.main .job-info small,.main .gpu-diagnostics-grid small {font-size:12px}
+  .main .scene-inspector button {min-height:38px;font-size:12px}
+  .main .scene-stage {height:clamp(255px,38dvh,360px)}
+  .main .mode-switch button,.main .asset-download,.main .foundry-navigation button, .main .foundry-refresh,.foundry-auth-toolbar button {min-height:44px;font-size:12px}
+  .main .foundry-heading {flex-wrap:wrap;align-items:flex-start;gap:10px}
+  .main .foundry-navigation {display:flex;overflow-x:auto;flex-wrap:nowrap;gap:4px;max-width:100%}
+  .main .foundry-navigation button {flex-shrink:0}
+  .main .library-filter,.main .library-filter select,.main .search-box {min-width:0;max-width:100%}
+  .main .library-filters {flex-wrap:wrap}
+  .main .footer {flex-wrap:wrap;gap:10px}
+}
+.server-choice {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:#a7efd5;overflow-wrap:anywhere}
+.server-choice button {color:#d8d0ff;border:1px solid #63568e;border-radius:9px;background:#201c34;padding:11px}
+@media(max-width:760px) {
+ .main .library-toolbar {align-items:stretch;height:auto}
+ .main .library-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:10px}
+ .main .library-filters .search-box {width:100%;grid-column:1/-1;height:42px}
+ .main .library-filters .library-filter {display:grid;font-size:12px;gap:4px}
+ .main .library-filters .library-filter select {width:100%;height:42px;font-size:12px}
+ .main .scene-inspector {position:static;width:fit-content;margin:3px auto}
+ .main .scene-stage {display:flex;flex-direction:column-reverse;align-items:stretch}
+ .main .scene-stage > div:first-child {min-height:0;flex:1}
+ .main .scene-caption {display:none}
+ .main .scene-wrap {min-height:0}
+}

@@ -1,7 +1,8 @@
 from pathlib import Path
+from shutil import copyfile
 from uuid import uuid4
 from app.core.config import STORAGE_DIR, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET
-from app.services.mesh_validation import validate_mesh_file
+from app.services.mesh_validation import load_validated_meshes
 from app.services.asset_quality import analyze_asset_quality
 
 def save_generated_file(source_path: str, original_name: str) -> dict:
@@ -12,10 +13,10 @@ def save_generated_file(source_path: str, original_name: str) -> dict:
     if suffix not in {".glb", ".gltf", ".ply", ".obj"}:
         raise ValueError(f"Unsupported generated asset format: {suffix}")
 
-    mesh_validation = validate_mesh_file(source)
+    mesh_validation, meshes = load_validated_meshes(source)
 
     try:
-        quality_report = analyze_asset_quality(source)
+        quality_report = analyze_asset_quality(source, meshes=meshes)
     except Exception as exc:
         quality_report = {
             "available": False,
@@ -27,7 +28,7 @@ def save_generated_file(source_path: str, original_name: str) -> dict:
     safe_name = f"{asset_id}{suffix}"
     destination = STORAGE_DIR / safe_name
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(source.read_bytes())
+    copyfile(source, destination)
     result = {"id": asset_id, "name": Path(original_name).stem[:80] or "Generated asset",
               "filename": safe_name, "format": suffix[1:].upper(),
               "size_bytes": destination.stat().st_size, "storage": "local", "object_key": None,

@@ -8,6 +8,10 @@ SUPPORTED_FORMATS = {".glb", ".gltf", ".ply", ".obj"}
 
 
 def validate_mesh_file(file_path: str | Path) -> dict:
+    return load_validated_meshes(file_path)[0]
+
+
+def load_validated_meshes(file_path: str | Path) -> tuple[dict, list[trimesh.Trimesh]]:
     """Validate generated 3D geometry and return measurable quality metadata."""
     path = Path(file_path)
 
@@ -21,7 +25,7 @@ def validate_mesh_file(file_path: str | Path) -> dict:
         raise ValueError("Generated 3D asset file is empty")
 
     try:
-        scene = trimesh.load(str(path), force="scene")
+        scene = trimesh.load(str(path), force="scene", process=False)
     except Exception as exc:
         raise ValueError(
             f"Could not parse generated 3D asset: {type(exc).__name__}"
@@ -88,4 +92,4 @@ def validate_mesh_file(file_path: str | Path) -> dict:
         "face_count": total_faces,
         "is_watertight": all_watertight,
         "bounds": combined_bounds.tolist(),
-    }
+    }, meshes

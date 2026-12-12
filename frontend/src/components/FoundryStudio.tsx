@@ -235,7 +235,10 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
     const url = apiBase + '/foundry/runs?project_id=' + encodeURIComponent(projectId)
     let timer: ReturnType<typeof setTimeout>
 
+    let polling = false
     async function poll() {
+      if (polling || document.hidden || controller.signal.aborted) return
+      polling = true
       try {
         const response = await authenticatedFetch(url, { signal: controller.signal }, apiBase)
         const result = await readResponse<{ items: ExperimentRun[] }>(response)
@@ -247,12 +250,19 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       } catch {
         // A temporary connection failure should not discard the last known statuses.
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 2500)
+        polling = false
+        if (!controller.signal.aborted && !document.hidden) timer = setTimeout(() => void poll(), 2500)
       }
     }
 
+    const onVisibility = () => {
+      clearTimeout(timer)
+      if (!polling && !document.hidden) timer = setTimeout(() => void poll(), 50)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     timer = setTimeout(() => void poll(), 2500)
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
       controller.abort()
       clearTimeout(timer)
     }

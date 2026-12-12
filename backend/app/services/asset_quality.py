@@ -10,6 +10,8 @@ from typing import Any
 
 import numpy as np
 import trimesh
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 MAX_ANALYSIS_BYTES = 100 * 1024 * 1024
 SUPPORTED_FORMATS = {".glb", ".gltf", ".ply", ".obj"}
@@ -39,7 +41,18 @@ def _load_meshes(path: Path) -> list[trimesh.Trimesh]:
     return meshes
 
 
-def analyze_asset_quality(file_path: str | Path) -> dict[str, Any]:
+def count_components(mesh: trimesh.Trimesh) -> int:
+    """Count face groups without copying every component into a new mesh."""
+    n = len(mesh.faces)
+    pairs = mesh.face_adjacency
+    if not len(pairs):
+        return n
+    graph = csr_matrix((np.ones(len(pairs), dtype=np.uint8), (pairs[:, 0], pairs[:, 1])),
+                       shape=(n, n))
+    return int(connected_components(graph, directed=False, return_labels=False))
+
+
+def analyze_asset_quality(file_path: str | Path, *, meshes: list[trimesh.Trimesh] | None = None) -> dict[str, Any]:
     """Return transparent geometry metrics and conservative recommendations."""
     path = Path(file_path)
 
@@ -55,7 +68,8 @@ def analyze_asset_quality(file_path: str | Path) -> dict[str, Any]:
             f"Asset exceeds the {MAX_ANALYSIS_BYTES // (1024 * 1024)} MB analysis limit"
         )
 
-    meshes = _load_meshes(path)
+    if meshes is None:
+        meshes = _load_meshes(path)
     usable = []
     warnings: list[str] = []
     recommendations: list[str] = []
@@ -70,13 +84,7 @@ def analyze_asset_quality(file_path: str | Path) -> dict[str, Any]:
     face_count = sum(len(mesh.faces) for mesh in usable)
     watertight_count = sum(bool(mesh.is_watertight) for mesh in usable)
     winding_count = sum(bool(mesh.is_winding_consistent) for mesh in usable)
-    component_count = 0
-
-    for mesh in usable:
-        try:
-            component_count += len(mesh.split(only_watertight=False))
-        except Exception:
-            component_count += 1
+    component_count = sum(count_components(mesh) for mesh in usable)
 
     combined_bounds = np.asarray([
         np.min([np.asarray(mesh.bounds)[0] for mesh in usable], axis=0),

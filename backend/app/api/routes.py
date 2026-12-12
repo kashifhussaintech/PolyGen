@@ -5,7 +5,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
 from app.services.jobs import create_job, get_job, list_jobs
-from app.services.assets import list_assets
+from app.services.assets import list_assets, asset_location
 from app.services.orchestrator import run_generation, run_image_generation
 from app.services.image_validation import (
     MAX_IMAGE_BYTES,
@@ -88,7 +88,7 @@ def get_assets():
 
 @router.get("/assets/{asset_id}/download", dependencies=[Depends(get_current_user)])
 def download_asset(asset_id: str):
-    asset = next((a for a in list_assets() if a["id"] == asset_id), None)
+    asset = asset_location(asset_id)
     if not asset: raise HTTPException(status_code=404, detail="Asset not found")
     if asset.get("storage") == "cloudflare_r2":
         try:

@@ -80,7 +80,7 @@ def test_factor_replay_and_revocation(enrolled,monkeypatch):
         def close(self):
             self.closed = True
     body = Body()
-    monkeypatch.setattr(routes,"list_assets",lambda: [{"id":"a","storage":"cloudflare_r2","object_key":"assets/a"}])
+    monkeypatch.setattr(routes,"asset_location",lambda key: {"id":"a","storage":"cloudflare_r2","object_key":"assets/a"})
     monkeypatch.setattr(routes,"open_cloud_asset",lambda key: body)
     result = api.get("/api/assets/a/download")
     assert result.content == b"GLB" and body.closed and not result.history

@@ -27,6 +27,8 @@ def _connect():
     ]:
         if name not in cols:
             con.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+    con.execute("CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(created_at DESC)")
+    con.execute("CREATE INDEX IF NOT EXISTS jobs_queued ON jobs(created_at) WHERE status='queued'")
     con.commit()
     return con
 
@@ -62,7 +64,8 @@ def update_job(job_id: str, **fields):
     sql = ", ".join(f"{key}=?" for key in updates)
     with _connect() as con:
         con.execute(f"UPDATE jobs SET {sql} WHERE id=?", (*updates.values(), job_id))
-    return get_job(job_id)
+        row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+    return dict(row) if row else None
 
 
 def get_job(job_id: str):
@@ -71,10 +74,10 @@ def get_job(job_id: str):
     return dict(row) if row else None
 
 
-def _expire_stale_queued_jobs():
+def _expire_stale_queued_jobs(con):
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=15)).isoformat()
-    with _connect() as con:
+    if con.execute("SELECT 1 FROM jobs WHERE status='queued' AND created_at < ? LIMIT 1", (cutoff,)).fetchone():
         con.execute(
             """UPDATE jobs
                SET status='failed', updated_at=?, message=?, error=?
@@ -89,7 +92,7 @@ def _expire_stale_queued_jobs():
 
 
 def list_jobs():
-    _expire_stale_queued_jobs()
     with _connect() as con:
+        _expire_stale_queued_jobs(con)
         rows = con.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 50").fetchall()
     return [dict(row) for row in rows]

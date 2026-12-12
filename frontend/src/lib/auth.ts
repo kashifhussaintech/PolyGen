@@ -41,7 +41,7 @@ export async function authenticatedFetch(input: RequestInfo | URL, init: Request
   const session = readSession()
   const headers = new Headers(init.headers)
   if (session) headers.set('Authorization', 'Bearer ' + session.access_token)
-  const response = await fetch(input, {...init, headers, cache:'no-store'})
+  const response = await fetch(input, {...init, headers, cache:'no-store', redirect:'error'})
   if (response.status === 401 && session && readSession()?.access_token === session.access_token) clearSession()
   return response
 }

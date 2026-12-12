@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { FormEvent, PropsWithChildren } from 'react'
 import { clearSession, loadCurrentUser, onSignOut, saveSession, signOut, type PolyGenUser } from '../lib/auth'
 import './FoundryAuthGate.css'
+import { isAndroid } from '../apiBase'
+import { SERVER_KEY } from '../server'
 
 export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{apiBase:string}>) {
   const [user, setUser] = useState<PolyGenUser | null>(null)
@@ -27,7 +29,7 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
     setError('')
     try {
       const response = await fetch(apiBase + '/auth/login', {
-        method:'POST', headers:{'Content-Type':'application/json'}, body
+        method:'POST', redirect:'error', signal:AbortSignal.timeout(15000), headers:{'Content-Type':'application/json'}, body
       })
       if (!response.ok) throw new Error(response.status === 429 ?
         'Too many attempts. Try again later.' : 'Check your credentials and use a fresh authenticator code.')
@@ -51,6 +53,12 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
     <section className="foundry-auth-card">
       <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
       <h2>Owner sign-in</h2>
+      {isAndroid && <p className="server-choice">{new URL(apiBase).host}
+        <button type="button" disabled={busy} onClick={() => {
+          clearSession()
+          localStorage.removeItem(SERVER_KEY)
+          location.reload()
+        }}>Change server</button></p>}
       <form onSubmit={submit}>
         <label>Email<input name="email" type="email" autoComplete="username" required maxLength={254}/></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={256}/></label>
