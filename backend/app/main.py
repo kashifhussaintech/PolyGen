@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.datastructures import MutableHeaders
 from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.tenancy_routes import router as tenancy_router
@@ -18,6 +19,25 @@ app.include_router(router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(tenancy_router, prefix="/api")
 app.include_router(automation_router, prefix="/api")
+
+def response_headers(app):
+    async def middleware(scope, receive, send):
+        async def send_response(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.setdefault("X-Content-Type-Options", "nosniff")
+                headers.setdefault("Referrer-Policy", "no-referrer")
+                if scope["path"].startswith("/api/"):
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await app(scope, receive, send_response)
+
+    return middleware
+
+
+app.add_middleware(response_headers)
+
 
 @app.get("/")
 def root():
