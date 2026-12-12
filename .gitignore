@@ -17,3 +17,16 @@ artifacts/
 backend/data/*.db-shm
 backend/data/*.db-wal
 frontend/tsconfig.tsbuildinfo
+
+# Owner-only data and local operator files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+.venv*/
+desk/
+private-backups/
+backend/storage/datasets/

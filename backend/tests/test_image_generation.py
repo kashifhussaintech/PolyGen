@@ -21,6 +21,13 @@ from app.services.image_validation import (
 client = TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def authenticated_images(owner_headers):
+    client.headers.update(owner_headers())
+    yield
+    client.headers.pop("Authorization", None)
+
+
 def image_bytes(image_format: str) -> bytes:
     buffer = BytesIO()
     Image.new("RGB", (8, 8), (120, 30, 200)).save(buffer, format=image_format)

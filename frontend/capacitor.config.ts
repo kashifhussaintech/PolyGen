@@ -4,9 +4,11 @@ const config: CapacitorConfig = {
   appId: 'com.polygen.studio',
   appName: 'PolyGen',
   webDir: 'dist',
-  bundledWebRuntime: false,
+  loggingBehavior: 'none',
+  server: { androidScheme: 'https' },
   android: {
     allowMixedContent: false,
+    webContentsDebuggingEnabled: false,
   },
 }
 

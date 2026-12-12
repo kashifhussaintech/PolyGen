@@ -19,6 +19,7 @@ def _ensure_assets_table(con):
         )
     """)
 
+    con.execute("CREATE INDEX IF NOT EXISTS assets_recent ON assets(created_at DESC)")
     columns = {
         row[1] for row in con.execute("PRAGMA table_info(assets)").fetchall()
     }
@@ -91,3 +92,10 @@ def save_asset(asset: dict):
                 json.dumps(quality_report) if quality_report is not None else None,
             ),
         )
+
+def asset_location(asset_id: str) -> dict | None:
+    """A download needs only the storage locator, even for older assets."""
+    with connect_database(DATABASE_PATH) as con:
+        _ensure_assets_table(con)
+        row = con.execute("SELECT filename,storage,object_key FROM assets WHERE id=?", (asset_id,)).fetchone()
+    return dict(row) if row else None

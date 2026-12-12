@@ -23,6 +23,7 @@ def _failure_message(exc: Exception, operation: str) -> str:
 
 
 def _store_generated_asset(job_id: str, generated_path: str, original_name: str):
+    update_job(job_id, status="running", message="Validating geometry and storing the model.")
     asset = save_generated_file(generated_path, original_name[:80])
     save_asset(asset)
     update_job(job_id, status="succeeded", message="3D asset generated and stored.", asset_id=asset["id"])

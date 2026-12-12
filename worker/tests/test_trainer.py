@@ -90,3 +90,17 @@ def test_worker_rejects_missing_target_and_small_dataset(tmp_path):
     pd.DataFrame({"feature": [1, 2, 3], "target": [0, 1, 0]}).to_csv(source, index=False)
     with pytest.raises(TrainingAdapterError, match="At least 10 rows"):
         train_tabular(_context(), source, tmp_path / "small.joblib")
+
+
+@pytest.mark.parametrize("task", ["classification", "regression"])
+def test_portable_model_records_numeric_rules(tmp_path, task):
+    import json
+    context = _context(task)
+    context["run"]["parameters"] = {"target_column": "target", "serve_tree": True}
+    csv = tmp_path / "training.csv"
+    pd.DataFrame({"x": range(50), "target": [int(i >= 25) for i in range(50)]}).to_csv(csv, index=False)
+    metrics, output = train_tabular(context, csv, tmp_path / "model.joblib")
+    tree = json.loads(output.read_text())
+    assert tree["features"] == ["x"]
+    assert tree["format"] == "polygen.tree.v1"
+    assert metrics["validation_rows"] == 10

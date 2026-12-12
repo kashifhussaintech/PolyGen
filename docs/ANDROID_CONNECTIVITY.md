@@ -1,39 +1,44 @@
-# Android API connectivity
+# PolyGen for Android
 
-The Android APK contains the frontend bundle. Vite embeds `VITE_API_BASE_URL` at build time; the APK cannot use the Vite development proxy.
+The debug app packages the Studio interface for Android 8.0 and later. It uses the Studio API for sign-in, jobs, assets and Foundry. Generation and training still run on the configured server and workers. The phone renders the preview.
 
-## Configure the repository-level environment
+## Windows USB development
 
-Create or edit `.env` in the repository root (next to `.env.example`). Keep backend secrets in this file and do not commit it.
+Use this mode to run the API on your PC without opening a LAN port. The regular GitHub APK cannot authenticate your PC's development certificate. Build the separate **PolyGen USB** app once on that PC. No system certificate installation is required.
 
-For the Android phone on the same Wi-Fi as the development PC:
-
-```dotenv
-VITE_API_BASE_URL=http://YOUR_PC_LAN_IP:8000/api
-POLYGEN_CORS_ORIGINS=http://127.0.0.1:5173,http://localhost:5173,https://localhost
-```
-
-Replace `YOUR_PC_LAN_IP` with the PC's Wi-Fi IPv4 address from `ipconfig`, for example `192.168.1.5`. Do not use `127.0.0.1` for a phone on Wi-Fi; that address points to the phone itself.
-
-The backend must listen on all interfaces:
+1. Open the updated repository in VS Code. Preserve any local Android, package, environment and database changes. Use a separate worktree if those files would conflict. A new worktree uses a separate database unless configured to point at your existing data. Check the database location before enrolling. Use the same backend environment settings and generation provider as desktop Studio.
+2. Install Python 3.11, Node 24, JDK 21, Android Platform 37.0, Build Tools 37 and platform tools. Connect one phone by USB and authorize USB debugging for your PC.
+3. In PowerShell at the repository root run the following command. It prepares the Python environment, offers local owner enrollment if needed, builds and installs the paired debug APK, opens the ADB reverse mapping and starts the HTTPS API.
 
 ```powershell
-Set-Location .\backend
-& ".\.venv311\Scripts\python.exe" -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+.\scripts\android-usb.ps1 -Rebuild
 ```
 
-Allow inbound TCP port 8000 on the Windows Private network profile. Keep the PC and phone on the same trusted Wi-Fi. Do not expose this development API directly to the public internet.
+4. Leave the terminal running, open **PolyGen USB** and sign in with your password and a fresh authenticator code. The app uses `https://127.0.0.1:8843/api` through USB automatically. Try a small generation, open the result and save the GLB with the document picker. Provider configuration and GPU availability still determine generation time.
+5. Sign out before disconnecting. Press Ctrl+C to stop the API and remove the reverse mapping. On future connections run `.\scripts\android-usb.ps1` without the rebuild flag. Rebuild after updates, changing PCs or replacing your certificate. If the terminal was terminated unexpectedly, verify `adb -d reverse --list` before removing an abandoned PolyGen mapping with `adb -d reverse --remove tcp:8843`.
 
-## Rebuild the APK after changing the URL
+The USB app has its own ID, `com.polygen.studio.usb`, so your original app stays installed. Protect the private key under `%LOCALAPPDATA%\PolyGen\usb`. Only the public certificate is packaged and trusted for the loopback address. The script restricts the API origin to the Android WebView and binds the server only to PC loopback. Use a trusted PC and disable USB debugging when you finish.
 
-Vite embeds the URL during the build, so changing `.env` alone does not update an already-installed APK:
+## Connect the standard app to a private HTTPS server
+
+1. Follow [owner enrollment](OWNER.md) on the computer running the Studio API. Keep the API on loopback behind a trusted HTTPS proxy reachable over your private network. Forward the /api path unchanged. Allow the Android WebView origin `https://localhost` in `POLYGEN_CORS_ORIGINS` alongside any required Studio web origin.
+2. From the phone on that network, open your Studio domain with `/api/health` appended. Verify a valid certificate and a healthy response from `polygen-api`. A website-only deployment cannot serve Studio requests.
+3. Open PolyGen and enter that same HTTPS domain. Tap **Check connection**. Verify the domain on the owner screen before entering your password and a fresh authenticator code. HTTP and mixed content are disabled. Android saves the server address separately from the temporary sign-in session.
+4. Open **Create**, rotate a model, try **Wireframe** and reset the view. Under **Library** choose **Download GLB** and select a private destination in the Android document picker. Check that the file opens. Open **Foundry** to confirm your projects are present.
+5. Tap **Sign out** while connected. Use **Change server** on the sign-in screen to forget the endpoint. No rebuild is needed to change servers. A login on another device replaces your previous Studio session.
+
+## Build or update on Windows
+
+Use a fresh checkout if your older Android project contains local changes. With Node 24, JDK 21, Android SDK 37 and platform tools installed, run from the repository root.
 
 ```powershell
 Set-Location .\frontend
+npm ci
+npm test
 npm run android:debug
 adb install -r .\android\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Before installing, open `http://YOUR_PC_LAN_IP:8000/api/health` on the phone browser. It should return a healthy API response. If that URL does not load, check the backend process, Windows firewall and Wi-Fi isolation before debugging the APK.
+An update to com.polygen.studio requires the same signing key. If a previous debug build came from your PC, build from that same Windows account with its original debug keystore. GitHub Actions uses a temporary debug key and its APK may fail to install over an existing copy. Keep the existing app and local data intact if a signature mismatch occurs.
 
-The Capacitor Android WebView origin is `https://localhost` by default; include it in `POLYGEN_CORS_ORIGINS`. The Vite configuration loads the repository-level `.env` so the same `VITE_API_BASE_URL` is applied to the Android production build.
+The Android debug build workflow runs frontend tests, builds and syncs web assets, assembles a debug APK and verifies its signature. Its downloadable artifact is for testing. Device checks and release signing are separate steps.

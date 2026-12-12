@@ -2,7 +2,7 @@
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.services import auth as auth_service
+from app import owner
 from app.services import tenancy
 
 _bearer = HTTPBearer(auto_error=False)
@@ -11,15 +11,9 @@ _bearer = HTTPBearer(auto_error=False)
 def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)):
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Authentication required", headers={"WWW-Authenticate": "Bearer"})
-    try:
-        user_id = auth_service.decode_access_token(credentials.credentials)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=401, detail=str(exc), headers={"WWW-Authenticate": "Bearer"}) from exc
-    user = auth_service.get_user(user_id)
-    if user is None or user.get("status") != "active":
-        raise HTTPException(status_code=401, detail="Account is unavailable", headers={"WWW-Authenticate": "Bearer"})
+    user = owner.resolve(credentials.credentials, "studio")
+    if not user:
+        raise HTTPException(status_code=401, detail="Owner session required", headers={"WWW-Authenticate": "Bearer"})
     return user
 
 

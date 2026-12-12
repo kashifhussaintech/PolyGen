@@ -7,12 +7,12 @@ import csv
 import hashlib
 import io
 import json
-import sqlite3
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.core.config import DATABASE_PATH, STORAGE_DIR
+from app.core.sqlite import connect_database, ensure_columns
 from app.services import foundry as foundry_service
 
 MAX_DATASET_BYTES = 20 * 1024 * 1024
@@ -33,11 +33,7 @@ def _now():
 
 
 def _connect():
-    path = Path(DATABASE_PATH)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, timeout=30)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA journal_mode=WAL")
+    con = connect_database(DATABASE_PATH)
     con.executescript(
         """
         CREATE TABLE IF NOT EXISTS foundry_datasets (
@@ -62,9 +58,7 @@ def _connect():
             ON foundry_datasets(model_id, created_at);
         """
     )
-    existing_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_datasets)")}
-    if "sha256" not in existing_columns:
-        con.execute("ALTER TABLE foundry_datasets ADD COLUMN sha256 TEXT")
+    ensure_columns(con, "foundry_datasets", {"sha256": "TEXT"})
     return con
 
 

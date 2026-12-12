@@ -1,8 +1,13 @@
 import * as THREE from 'three'
 
 export async function createPolyGenRenderer(
-  props: { canvas: HTMLCanvasElement },
+  props: { canvas: HTMLCanvasElement; compact: boolean },
 ): Promise<THREE.WebGLRenderer> {
+  if (props.compact || !('gpu' in navigator)) {
+    return new THREE.WebGLRenderer({
+      canvas: props.canvas, antialias: !props.compact, powerPreference: 'default'
+    })
+  }
   try {
     const { WebGPURenderer } = await import('three/webgpu')
 

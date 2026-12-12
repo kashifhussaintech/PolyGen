@@ -145,3 +145,21 @@ def test_disabled_account_cannot_rotate_refresh_session(tmp_path, monkeypatch):
         )
     with pytest.raises(PermissionError, match="invalid or expired"):
         auth.refresh_tokens(tokens["refresh_token"])
+
+
+def test_owned_project_rolls_back_if_membership_insert_fails(tenant_context):
+    import sqlite3
+
+    owner, _, _, _, _ = tenant_context
+    with tenancy._connection() as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_membership BEFORE INSERT ON foundry_project_members
+            BEGIN
+                SELECT RAISE(ABORT, 'membership insert failed');
+            END
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError, match="membership insert failed"):
+        tenancy.create_owned_project(owner["id"], "Incomplete workspace")
+
+    assert all(project["name"] != "Incomplete workspace" for project in foundry.list_projects())

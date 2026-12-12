@@ -11,9 +11,9 @@ import secrets
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
 from app.core.config import DATABASE_PATH
+from app.core.sqlite import connect_database, ensure_columns
 from app.services import foundry as foundry_service
 from app.services import foundry_datasets as dataset_service
 
@@ -32,10 +32,7 @@ def _now():
 
 
 def _connect():
-    path = Path(DATABASE_PATH)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(path, timeout=30, isolation_level=None)
-    con.row_factory = sqlite3.Row
+    con = connect_database(DATABASE_PATH, isolation_level=None)
     con.execute("PRAGMA journal_mode=WAL")
     con.execute("""
         CREATE TABLE IF NOT EXISTS foundry_experiment_runs (
@@ -61,7 +58,6 @@ def _connect():
             idempotency_key TEXT
         )
     """)
-    existing_columns = {row["name"] for row in con.execute("PRAGMA table_info(foundry_experiment_runs)").fetchall()}
     migrations = {
         "lease_token": "TEXT",
         "lease_expires_at": "TEXT",
@@ -69,9 +65,7 @@ def _connect():
         "cancel_requested": "INTEGER NOT NULL DEFAULT 0",
         "idempotency_key": "TEXT",
     }
-    for column, definition in migrations.items():
-        if column not in existing_columns:
-            con.execute(f"ALTER TABLE foundry_experiment_runs ADD COLUMN {column} {definition}")
+    ensure_columns(con, "foundry_experiment_runs", migrations)
     con.execute("""
         CREATE INDEX IF NOT EXISTS idx_foundry_runs_status_created
         ON foundry_experiment_runs(status, created_at)
@@ -295,9 +289,7 @@ def heartbeat_run(run_id, worker_id, lease_token, lease_seconds=DEFAULT_LEASE_SE
     con = _connect()
     try:
         con.execute("BEGIN IMMEDIATE")
-        row = _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
-        if row["lease_expires_at"] and row["lease_expires_at"] <= now:
-            raise PermissionError("Worker lease has expired; reclaim the run before continuing")
+        _assert_worker_run(con, run_id, worker_id, lease_token=lease_token)
         changed = con.execute(
             """UPDATE foundry_experiment_runs
                SET heartbeat_at=?, lease_expires_at=?, updated_at=?
@@ -430,6 +422,8 @@ def _assert_worker_run(con, run_id, worker_id, lease_token=None):
         raise PermissionError("Worker lease token is required or invalid")
     if lease_token is not None and not row["lease_token"]:
         raise PermissionError("Worker lease token is required or invalid")
+    if row["lease_expires_at"] and row["lease_expires_at"] <= _now():
+        raise PermissionError("Worker lease has expired; reclaim the run before continuing")
     if row["status"] != "running":
         raise ValueError("Only running experiments can be completed or failed")
     return row

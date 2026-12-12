@@ -3,6 +3,7 @@ import type { FormEvent, PropsWithChildren } from 'react'
 import {
   clearSession,
   loadCurrentUser,
+  onSignOut,
   saveSession,
   signOut,
   type PolyGenAuthTokens,
@@ -10,33 +11,27 @@ import {
 } from '../lib/auth'
 import { Cuboid, Eye, EyeOff } from 'lucide-react'
 import './FoundryAuthGate.css'
+import { isAndroid, usbStudio } from '../apiBase'
+import { SERVER_KEY } from '../server'
 
-type Props = PropsWithChildren<{ apiBase: string }>
-
-export default function FoundryAuthGate({ apiBase, children }: Props) {
+export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{apiBase:string}>) {
   const [user, setUser] = useState<PolyGenUser | null>(null)
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [visible, setVisible] = useState(false)
   const [checking, setChecking] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-
   useEffect(() => {
     let active = true
-    void loadCurrentUser(apiBase).then(nextUser => {
-      if (active) setUser(nextUser)
-    }).catch(() => {
-      if (active) {
-        clearSession()
-        setUser(null)
-      }
-    }).finally(() => {
-      if (active) setChecking(false)
-    })
-    return () => { active = false }
+    const remove = onSignOut(() => setUser(null))
+    loadCurrentUser(apiBase).then(next => {
+      if (active) setUser(next)
+    }).catch(() => {if(active) clearSession()}).finally(() => {if(active) setChecking(false)})
+    return () => { active = false; remove() }
   }, [apiBase])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -46,31 +41,26 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
       setError('Enter a display name using more than spaces.')
       return
     }
+    const form = event.currentTarget
+    const body = JSON.stringify(Object.fromEntries(new FormData(form)))
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(apiBase.replace(/\/$/, '') + '/auth/' + mode, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          mode === 'register'
-            ? { email: email.trim(), password, display_name: displayName.trim() }
-            : { email: email.trim(), password },
-        ),
+      const response = await fetch(apiBase + '/auth/login', {
+        method:'POST', redirect:'error', signal:AbortSignal.timeout(15000), headers:{'Content-Type':'application/json'}, body
       })
-      const body = await response.json().catch(() => ({}))
+      const responseBody = await response.json().catch(() => ({}))
       if (!response.ok) {
         const fallback = response.status === 429
           ? 'Too many attempts. Wait a moment and try again.'
           : response.status === 422 ? 'Check your email and the required fields.'
           : 'Could not authenticate. Please try again.'
-        throw new Error(typeof body?.detail === 'string' ? body.detail : fallback)
+        throw new Error(typeof responseBody?.detail === 'string' ? responseBody.detail : fallback)
       }
-      const tokens = body as PolyGenAuthTokens
+      const tokens = responseBody as PolyGenAuthTokens
       saveSession(tokens)
       setVisible(false)
       setUser(tokens.user)
-      setPassword('')
     } catch (cause) {
       setError(cause instanceof TypeError ? 'Cannot reach PolyGen. Check your connection and try again.' : cause instanceof Error ? cause.message : 'Could not connect to the PolyGen API')
     } finally {
@@ -87,6 +77,7 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
     } finally {
       setUser(null)
       setPassword('')
+      setCode('')
       setBusy(false)
     }
   }
@@ -112,6 +103,13 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
       <div className="foundry-auth-mark"><Cuboid aria-hidden="true" /></div>
       <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
       <h2 id="foundry-auth-title">{mode === 'login' ? 'Sign in to your workspace' : 'Create your Foundry account'}</h2>
+      {usbStudio && <p className="server-choice">USB · Keep your PC connected and the Studio server running.</p>}
+      {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
+        <button type="button" disabled={busy} onClick={() => {
+          clearSession()
+          localStorage.removeItem(SERVER_KEY)
+          location.reload()
+        }}>Change server</button></p>}
       <p className="foundry-auth-description">
         Manage projects, datasets and training runs in one place.
       </p>
@@ -125,28 +123,24 @@ export default function FoundryAuthGate({ apiBase, children }: Props) {
         )}
         <label>
           <span>Email</span>
-          <input type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" minLength={5} maxLength={320} required />
+          <input type="email" name="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" minLength={5} maxLength={320} required />
         </label>
-        <div className="password-field">
-          <label htmlFor="foundry-password">Password</label>
-          <div>
-            <input id="foundry-password" type={visible ? 'text' : 'password'}
-              value={password} onChange={event => setPassword(event.target.value)}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              aria-describedby={mode === 'register' ? 'password-help' : undefined}
-              minLength={mode === 'register' ? 12 : 1} maxLength={256} required />
-            <button type="button" aria-label={visible ? 'Hide password' : 'Show password'}
-              onClick={() => setVisible(current => !current)}>
-              {visible ? <EyeOff size={19} /> : <Eye size={19} />}
-            </button>
-          </div>
-        </div>
-        {mode === 'register' && <small id="password-help">Use 12 to 256 characters.</small>}
+        <label>
+          <span>Password</span>
+          <input type="password" name="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 12 : 1} maxLength={256} required />
+        </label>
+        {mode === 'login' && (
+          <label>
+            <span>Authenticator code</span>
+            <input type="text" name="code" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="6-digit code" required />
+          </label>
+        )}
+        {mode === 'register' && <small>Use 12 to 256 characters.</small>}
         <button type="submit" disabled={busy}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
       </form>
       <p className="foundry-auth-switch">
         {mode === 'login' ? 'New to PolyGen?' : 'Already have an account?'}
-        <button type="button" disabled={busy} onClick={() => { setPassword(''); setVisible(false); setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
+        <button type="button" disabled={busy} onClick={() => { setPassword(''); setCode(''); setVisible(false); setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
           {mode === 'login' ? 'Create an account' : 'Sign in'}
         </button>
       </p>

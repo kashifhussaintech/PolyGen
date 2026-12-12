@@ -1,0 +1,37 @@
+<section class="hero">
+ <div><small>AI MODEL FOUNDRY</small>
+ <h1>Train a model.<br><em>Test it on real inputs.</em></h1>
+ <p>For teams building their first model or comparing the next version. Keep datasets, runs and predictions together in PolyGen.</p>
+ <a class="cta" data-count="demo" href="#contact">Request a demo <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></a></div>
+ <div class="console">
+  <div class="line"><small>WORKFLOW PREVIEW</small><small id="step">01 / 03</small></div>
+  <svg viewBox="0 0 420 240" role="img" aria-label="Layers of a model pipeline from data to prediction">
+   <defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1" fill="#46405f"/></pattern>
+    <g id="plate"><path d="M75 58 210 4 345 58 210 112Z"/><path d="m120 40 135 54m-90-72 135 54M120 76l135-54m-90 72 135-54" fill="none" opacity=".45"/></g></defs>
+   <rect width="420" height="240" fill="url(#dots)"/>
+   <path d="M75 58v120m270 0V58M210 10v220" stroke="#8e88bd" stroke-dasharray="3 5"/>
+   <use href="#plate" y="118" class="lit"/><use href="#plate" y="62"/><use href="#plate" y="6"/>
+  </svg>
+  <div class="steps"><button aria-pressed="true">Dataset</button><button aria-pressed="false">Training</button><button aria-pressed="false">Prediction</button></div>
+  <p id="explain" aria-live="polite">Select the dataset version and target column for a tabular experiment.</p>
+ </div>
+</section>
+<section id="workflow"><small>INSIDE POLYGEN</small><h2>What you can build</h2>
+<div class="grid">
+ <div><b>01</b><h3>Compare runs</h3><p>Review training settings and recorded metrics before choosing a model version.</p></div>
+ <div><b>02</b><h3>Check predictions</h3><p>Send sample inputs to a local model and inspect the response before connecting an app.</p></div>
+ <div><b>03</b><h3>Create 3D assets</h3><p>Start with text or an image, rotate the result and check its geometry before exporting a GLB file.</p></div>
+</div></section>
+<section id="pricing"><small>PRICING</small><h2>Free demo by request</h2>
+<p>Tell us what you want to test. No card is required. Workspace access and compute needs are discussed separately.</p>
+<div hidden id="sandbox"><button id="checkout">Try Stripe test checkout</button><p>Test data only. No real charge or subscription.</p></div><p id="payment" role="status"></p></section>
+<section id="contact"><div><small>CONTACT</small><h2>What are you building?</h2><p>Share your goal and the type of data you work with. Keep private data and credentials out of your message.</p><a hidden id="chat" data-count="whatsapp" rel="noreferrer">Chat on WhatsApp</a></div>
+<form method="post" action="/api/site/leads">
+<label>Name<input name="name" autocomplete="name" required minlength="2" maxlength="80"></label>
+<label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<label>Phone with country code (optional)<input name="phone" type="tel" autocomplete="tel" placeholder="+91…" pattern="[+]?[1-9][0-9]{7,14}"></label>
+<label>Project details<textarea name="message" required minlength="10" maxlength="1600" rows="4"></textarea></label>
+<label hidden>Leave blank<input name="website" autocomplete="off" tabindex="-1"></label>
+<label><input type="checkbox" name="consent" required> I agree to storage of my details for a reply, as described in the <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a>.</label>
+<button type="submit" class="cta">Send request</button><p id="result" role="status"></p></form></section>
+<label class="choice"><input type="checkbox" id="analytics"> Allow anonymous daily page and button counts on this site</label>

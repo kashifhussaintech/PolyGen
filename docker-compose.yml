@@ -12,7 +12,7 @@ services:
       POLYGEN_STORAGE_DIR: /var/lib/polygen/storage/assets
       POLYGEN_CORS_ORIGINS: ${POLYGEN_CORS_ORIGINS:-http://localhost:5173,https://localhost}
     ports:
-      - "${POLYGEN_API_PORT:-8000}:8000"
+      - "127.0.0.1:${POLYGEN_API_PORT:-8000}:8000"
     volumes:
       - polygen-data:/var/lib/polygen
     healthcheck:

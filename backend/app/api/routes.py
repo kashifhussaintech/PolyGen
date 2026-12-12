@@ -1,10 +1,11 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
 from app.services.jobs import create_job, get_job, list_jobs
-from app.services.assets import list_assets
+from app.services.assets import list_assets, asset_location
 from app.services.orchestrator import run_generation, run_image_generation
 from app.services.image_validation import (
     MAX_IMAGE_BYTES,
@@ -13,9 +14,11 @@ from app.services.image_validation import (
     save_temp_image,
     validate_image_bytes,
 )
-from app.services.storage import get_asset_path, create_presigned_download
+from app.services.storage import get_asset_path, open_cloud_asset
 import secrets
 import logging
+
+from app.core.security import get_current_user
 
 router = APIRouter()
 class JobRequest(BaseModel):
@@ -25,20 +28,20 @@ class JobRequest(BaseModel):
 def health():
     return {"status": "healthy", "service": "polygen-api", "version": "0.2.0"}
 
-@router.get("/providers")
+@router.get("/providers", dependencies=[Depends(get_current_user)])
 def providers():
     return {"active_provider": GENERATION_PROVIDER, "gpu_space_configured": bool(HF_SPACE_ID),
             "asset_storage": "cloudflare_r2" if R2_ACCESS_KEY_ID else "local",
             "r2_bucket": R2_BUCKET if R2_ACCESS_KEY_ID else None,
             "note": "Hugging Face ZeroGPU has daily quotas; availability is not guaranteed."}
 
-@router.post("/jobs", status_code=202)
+@router.post("/jobs", status_code=202, dependencies=[Depends(get_current_user)])
 def submit_job(payload: JobRequest, background_tasks: BackgroundTasks):
     job = create_job(payload.prompt, GENERATION_PROVIDER)
     background_tasks.add_task(run_generation, job["id"], payload.prompt)
     return {**job, "message": "Generation queued. Cloud inference will start if the configured GPU Space is available."}
 
-@router.post("/jobs/image", status_code=202)
+@router.post("/jobs/image", status_code=202, dependencies=[Depends(get_current_user)])
 async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile = File(...)):
     try:
         data = await image.read(MAX_IMAGE_BYTES + 1)
@@ -69,29 +72,36 @@ async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile 
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
 
-@router.get("/jobs")
+@router.get("/jobs", dependencies=[Depends(get_current_user)])
 def get_jobs():
     return {"items": list_jobs()}
 
-@router.get("/jobs/{job_id}")
+@router.get("/jobs/{job_id}", dependencies=[Depends(get_current_user)])
 def get_job_status(job_id: str):
     job = get_job(job_id)
     if not job: raise HTTPException(status_code=404, detail="Job not found")
     return job
 
-@router.get("/assets")
+@router.get("/assets", dependencies=[Depends(get_current_user)])
 def get_assets():
     return {"items": list_assets()}
 
-@router.get("/assets/{asset_id}/download")
+@router.get("/assets/{asset_id}/download", dependencies=[Depends(get_current_user)])
 def download_asset(asset_id: str):
-    asset = next((a for a in list_assets() if a["id"] == asset_id), None)
+    asset = asset_location(asset_id)
     if not asset: raise HTTPException(status_code=404, detail="Asset not found")
     if asset.get("storage") == "cloudflare_r2":
         try:
-            return RedirectResponse(create_presigned_download(asset["object_key"], asset["filename"]))
+            body = open_cloud_asset(asset["object_key"])
+            def chunks():
+                try:
+                    yield from body.iter_chunks(chunk_size=65536)
+                finally:
+                    body.close()
+            return StreamingResponse(chunks(), media_type="application/octet-stream",
+                                     headers={"Content-Disposition": "attachment"})
         except Exception as exc:
-            raise HTTPException(status_code=502, detail=f"Could not create R2 download link: {type(exc).__name__}")
+            raise HTTPException(status_code=502, detail=f"Could not access asset: {type(exc).__name__}")
     try: path = get_asset_path(asset["filename"])
     except (ValueError, FileNotFoundError): raise HTTPException(status_code=404, detail="Asset file not found")
     return FileResponse(path, filename=asset["filename"], media_type="application/octet-stream")
@@ -103,7 +113,7 @@ def download_asset(asset_id: str):
 from typing import Literal
 from app.services import foundry as foundry_service
 from app.services import tenancy
-from app.core.security import get_current_user, require_project_access, require_model_access, require_dataset_access, require_run_access
+from app.core.security import require_project_access, require_model_access, require_dataset_access, require_run_access
 
 
 class FoundryProjectRequest(BaseModel):
@@ -131,7 +141,7 @@ class FoundryVersionRequest(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
-@router.get("/foundry/catalog")
+@router.get("/foundry/catalog", dependencies=[Depends(get_current_user)])
 def get_foundry_catalog():
     return {"items": foundry_service.catalog()}
 
@@ -139,9 +149,9 @@ def get_foundry_catalog():
 @router.post("/foundry/projects", status_code=201)
 def create_foundry_project(payload: FoundryProjectRequest, user=Depends(get_current_user)):
     try:
-        project = foundry_service.create_project(payload.name, payload.description)
-        tenancy.grant_project_role(project["id"], user["id"], "owner")
-        return project
+        return tenancy.create_owned_project(user["id"], payload.name, payload.description)
+    except LookupError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -551,10 +561,14 @@ def heartbeat_foundry_run(
 def get_foundry_run_cancellation(
     run_id: str,
     worker_id: str,
-    lease_token: str,
+    lease_token: str | None = None,
     worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+    lease_header: str | None = Header(default=None, alias="X-PolyGen-Lease-Token"),
 ):
     _require_foundry_worker_token(worker_token)
+    lease_token = lease_header or lease_token
+    if not lease_token:
+        raise HTTPException(status_code=422, detail="Worker lease token required")
     try:
         return {"cancel_requested": foundry_runs_service.is_cancel_requested(run_id, worker_id, lease_token)}
     except LookupError as exc:
@@ -781,6 +795,35 @@ def create_foundry_artifact_upload(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.put("/foundry/runs/{run_id}/artifacts/{artifact_id}/content", status_code=204)
+async def upload_local_artifact(
+    run_id: str,
+    artifact_id: str,
+    request: Request,
+    worker_id: str = Query(min_length=1, max_length=120),
+    worker_token: str | None = Header(default=None, alias="X-PolyGen-Worker-Token"),
+    lease_token: str = Header(alias="X-PolyGen-Lease-Token", min_length=32, max_length=256),
+):
+    _require_foundry_worker_token(worker_token)
+    try:
+        run = await run_in_threadpool(foundry_runs_service.get_leased_run, run_id, worker_id, lease_token)
+        scope = (run["project_id"], run_id, artifact_id, worker_id)
+        expected_size = await run_in_threadpool(foundry_artifacts_service.local_upload_size, *scope)
+        content = bytearray()
+        async for chunk in request.stream():
+            if len(content) + len(chunk) > expected_size:
+                raise HTTPException(status_code=413, detail="Upload exceeds the registered artifact size")
+            content.extend(chunk)
+        await run_in_threadpool(foundry_runs_service.get_leased_run, run_id, worker_id, lease_token)
+        await run_in_threadpool(foundry_artifacts_service.store_local_upload, *scope, bytes(content))
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @router.post("/foundry/runs/{run_id}/artifacts/{artifact_id}/verify")
 def verify_foundry_artifact_upload(
     run_id: str,
@@ -842,13 +885,12 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
     if artifact_reference is None:
         raise HTTPException(status_code=409, detail="The experiment's model artifact is not verified")
     try:
-        # Re-hash the R2 object at promotion time. A still-valid presigned PUT
-        # URL must not be able to replace an artifact after worker completion.
+        # Re-hash the stored bytes before creating a promoted version.
         artifact = foundry_artifacts_service.verify_upload(
             run["project_id"], run_id, artifact_reference["id"], artifact_reference["worker_id"]
         )
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=409, detail="The verified model artifact is no longer present in R2") from exc
+        raise HTTPException(status_code=409, detail="The verified model artifact is no longer in storage") from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail="The model artifact failed its promotion-time integrity check") from exc
     except RuntimeError as exc:
@@ -873,3 +915,51 @@ def promote_foundry_run(run_id: str, payload: FoundryPromoteRunRequest, user=Dep
         return version
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+from app.services import foundry_serving
+
+
+@router.post("/foundry/models/{model_id}/versions/{version_id}/deploy")
+def deploy_version(model_id: str, version_id: str, user=Depends(get_current_user)):
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    require_model_access(model_id, user, "admin")
+    versions = foundry_service.list_model_versions(model_id) or []
+    version = next((v for v in versions if v["id"] == version_id), None)
+    if version is None:
+        raise HTTPException(404, "Version not found")
+    try:
+        return {"version_id": version_id, "features": foundry_serving.deploy(model_id, version, user["id"])}
+    except FileNotFoundError as exc:
+        raise HTTPException(409, "The verified model artifact is no longer in storage") from exc
+    except (ValueError, UnicodeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (RuntimeError, BotoCoreError, ClientError) as exc:
+        raise HTTPException(503, "Artifact storage unavailable") from exc
+
+
+@router.post("/foundry/models/{model_id}/versions/{version_id}/predict")
+def predict_version(model_id: str, version_id: str, features: dict, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
+    tree = foundry_serving.deployed(model_id, version_id)
+    if tree is None:
+        raise HTTPException(404, "Deployment not found")
+    try:
+        return {"version_id": version_id, "prediction": foundry_serving.predict(tree, features)}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/foundry/models/{model_id}/versions/{version_id}/deployment")
+def read_deployment(model_id: str, version_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "viewer")
+    tree = foundry_serving.deployed(model_id, version_id)
+    return {"features": tree["features"] if tree else None, "events": foundry_serving.history(model_id, version_id)}
+
+
+@router.delete("/foundry/models/{model_id}/versions/{version_id}/deployment")
+def withdraw_deployment(model_id: str, version_id: str, user=Depends(get_current_user)):
+    require_model_access(model_id, user, "admin")
+    foundry_serving.withdraw(model_id, version_id, user["id"])
+    return {"features": None}
