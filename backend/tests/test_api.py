@@ -21,6 +21,15 @@ def test_job_validation(owner_headers):
     response = client.post("/api/jobs", headers=owner_headers(), json={"prompt": "tiny"})
     assert response.status_code == 422
 
+
+def test_validation_errors_do_not_echo_submitted_data(owner_headers):
+    private_prompt = "private-prompt-marker"
+    response = client.post("/api/jobs", headers=owner_headers(),
+                           json={"prompt": [private_prompt]})
+    assert response.status_code == 422
+    assert private_prompt not in response.text
+    assert response.json()["detail"][0]["loc"][-1] == "prompt"
+
 def test_job_creation_and_polling(monkeypatch, owner_headers):
     import app.api.routes as routes
 
