@@ -5,6 +5,7 @@ import ReactDOM from 'react-dom/client'
 import FoundryAuthGate from './components/FoundryAuthGate'
 const App = React.lazy(() => import('./App'))
 import './styles.css'
+import './polygen-refresh.css'
 import './mobile.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.datastructures import MutableHeaders
 from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.tenancy_routes import router as tenancy_router
@@ -22,18 +23,35 @@ app.include_router(auth_router, prefix="/api")
 app.include_router(tenancy_router, prefix="/api")
 app.include_router(automation_router, prefix="/api")
 
-@app.middleware("http")
-async def private_headers(request, call_next):
-    response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "no-referrer"
-    return response
+# Security headers middleware: nosniff, referrer-policy, X-Frame-Options on all; no-store only on /api/*
+def response_headers(app):
+    async def middleware(scope, receive, send):
+        async def send_response(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers.setdefault("X-Content-Type-Options", "nosniff")
+                headers.setdefault("Referrer-Policy", "no-referrer")
+                headers.setdefault("X-Frame-Options", "DENY")
+                if scope["path"].startswith("/api/"):
+                    headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        await app(scope, receive, send_response)
+
+    return middleware
 
 
+app.add_middleware(response_headers)
+
+
+# Friendly validation error for login endpoint
 @app.exception_handler(RequestValidationError)
 async def private_validation(request, exc):
     if request.url.path.rstrip("/") == "/api/auth/login":
         return JSONResponse({"detail": "Invalid sign-in fields."}, status_code=422)
     return await request_validation_exception_handler(request, exc)
+
+
+@app.get("/")
+def root():
+    return {"name": "PolyGen API", "docs": "/docs", "health": "/api/health"}

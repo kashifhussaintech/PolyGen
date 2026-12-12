@@ -12,19 +12,20 @@ import {
   useGLTF,
 } from '@react-three/drei'
 
-function PlaceholderModel() {
+function PlaceholderModel({ wireframe = false }) {
   return (
     <mesh castShadow receiveShadow>
       <icosahedronGeometry args={[1, 2]} />
       <meshStandardMaterial
-        color="#8b7cff"
+        wireframe={wireframe}
+        color="#69c39e"
         roughness={0.3}
         metalness={0.35}
       />
       <mesh scale={1.012}>
         <icosahedronGeometry args={[1, 2]} />
         <meshBasicMaterial
-          color="#b5aaff"
+          color="#d5ffd9"
           wireframe
           transparent
           opacity={0.13}
@@ -112,7 +113,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             setRendererBackend(getRendererBackend(gl))
           }
         >
-          <color attach="background" args={['#0c101b']} />
+          <color attach="background" args={['#0b1b1c']} />
 
           <ambientLight intensity={0.8} />
 
@@ -140,14 +141,14 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
                 </Center>
               </Bounds>
             ) : (
-              <PlaceholderModel />
+              <PlaceholderModel wireframe={wireframe} />
             )}
             {!compact && <ContactShadows key={modelUrl ?? 'base'} frames={1} resolution={256}
               position={[0, -1.12, 0]} opacity={0.35} scale={5} blur={2.5} />}
           </Suspense>
 
           <gridHelper
-            args={[10, 20, '#343b50', '#1b2233']}
+            args={[10, 20, '#34534b', '#18322e']}
             position={[0, -1.15, 0]}
           />
 
@@ -168,6 +169,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             type="button"
             className={!wireframe ? 'selected' : ''}
             onClick={() => setWireframe(false)}
+            aria-pressed={!wireframe}
             title="Solid view"
           >
             Solid
@@ -177,6 +179,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             type="button"
             className={wireframe ? 'selected' : ''}
             onClick={() => setWireframe(true)}
+            aria-pressed={wireframe}
             title="Wireframe view"
           >
             Wireframe
