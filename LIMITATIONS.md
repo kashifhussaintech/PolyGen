@@ -26,6 +26,14 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 If offline, say “Live 3D generation needs the GPU Space. I’ll show a previously saved asset if available, train the classifier locally, and show where Android connects.” Label saved results clearly.
 
+## Phone test
+
+1. Install the standard APK using the ADB command above. Confirm owner sign-in works and `POLYGEN_CORS_ORIGINS` includes `https://localhost`. Restart the API if you changed its environment.
+2. Install once with `winget install --id Cloudflare.cloudflared -e`. In a new PowerShell at the repo root run `backend\.venv311\Scripts\python.exe scripts/demo_tunnel.py`. This temporarily exposes the API publicly. Keep the terminal open and the URL private.
+3. Open PolyGen. If needed, sign out and tap **Change server**. Paste the printed `https://…trycloudflare.com` address into **Server URL**, tap **Check connection**, then sign in with the owner account and current authenticator code.
+4. Enter `a red cube`, tap **Generate 3D asset** once, wait for the GPU job, then drag to rotate the model. Confirm the asset appears in the library.
+5. Press Ctrl+C in PowerShell to close the tunnel. An already running backend stays up. Use **Change server** again when the URL changes.
+
 ### Hosted Foundry requirements
 
 On a Docker host, run `docker compose --env-file .env -f deploy/compose.yaml up -d --build api tabular-worker`. Expose the API through trusted HTTPS, configure `POLYGEN_CORS_ORIGINS`, enroll the owner, and set `POLYGEN_AUTH_JWT_SECRET` and `POLYGEN_FOUNDRY_WORKER_TOKEN`. Compose maps the latter to `POLYGEN_WORKER_TOKEN` and sets `POLYGEN_API_BASE_URL=http://api:8000/api`.
