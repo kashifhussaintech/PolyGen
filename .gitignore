@@ -31,3 +31,5 @@ frontend/tsconfig.tsbuildinfo
 desk/
 private-backups/
 backend/storage/datasets/
+
+keys/
