@@ -54,7 +54,7 @@ def enroll(email, password, seed, code):
             db.execute("""INSERT INTO auth_users(id,email,display_name,password_hash,status,created_at,updated_at)
                         VALUES(?,?,?,?,'active',datetime('now'),datetime('now'))""",
                        (uid, email, "Owner", auth._password_hash(password)))
-        db.execute("INSERT INTO pg_owner VALUES(1,?,?,?)", (uid, seed, step))
+        db.execute("INSERT INTO pg_owner VALUES(1,?,?,?)", (uid, seed, step - 1))
         db.execute("DELETE FROM pg_owner_sessions")
         db.execute("UPDATE auth_refresh_sessions SET revoked_at=? WHERE revoked_at IS NULL", (int(time.time()),))
     return uid
