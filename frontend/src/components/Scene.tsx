@@ -1,7 +1,7 @@
 import { Suspense, memo, useEffect, useRef, useState } from 'react'
 import type { OrbitControls as OrbitControlsType } from 'three-stdlib'
 import { Canvas, useThree } from '@react-three/fiber'
-import { createPolyGenRenderer, getRendererBackend } from '../gpu/GPURenderer'
+import { createPolyGenRenderer, getRendererBackend, supportsContactShadows } from '../gpu/GPURenderer'
 import GPUDiagnostics from './GPUDiagnostics'
 import {
   Bounds,
@@ -83,10 +83,20 @@ function GeneratedModel({
 
 const compact = window.matchMedia('(pointer: coarse), (max-width: 760px)').matches
 
+function GroundShadow() {
+  // Drei's depth and blur passes require the classic WebGL renderer, even
+  // when WebGPURenderer has fallen back to its internal WebGL2 backend.
+  const supported = useThree(state => supportsContactShadows(state.gl))
+  if (!supported) return null
+  return <ContactShadows frames={1} resolution={256}
+    position={[0, -1.12, 0]} opacity={0.35} scale={5} blur={2.5} />
+}
+
 function Scene({ modelUrl }: { modelUrl?: string }) {
   const controls = useRef<OrbitControlsType>(null)
 
   const [wireframe, setWireframe] = useState(false)
+  const [forceWebGL, setForceWebGL] = useState(false)
   const [rendererBackend, setRendererBackend] = useState<
     'webgpu' | 'webgl' | 'unknown'
   >('unknown')
@@ -99,6 +109,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
     <>
       <div className="scene-stage">
         <Canvas
+          key={forceWebGL ? 'webgl' : 'auto'}
           camera={{ position: [3.2, 2.4, 4.2], fov: 42 }}
           frameloop="demand"
           dpr={[1, compact ? 1.15 : 1.5]}
@@ -107,6 +118,8 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             createPolyGenRenderer({
               canvas: props.canvas as HTMLCanvasElement,
               compact,
+              forceWebGL,
+              onDeviceLost: () => setForceWebGL(true),
             })
           }
           onCreated={({ gl }) =>
@@ -143,8 +156,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             ) : (
               <PlaceholderModel wireframe={wireframe} />
             )}
-            {!compact && <ContactShadows key={modelUrl ?? 'base'} frames={1} resolution={256}
-              position={[0, -1.12, 0]} opacity={0.35} scale={5} blur={2.5} />}
+            {!compact && <GroundShadow key={modelUrl ?? 'base'} />}
           </Suspense>
 
           <gridHelper

@@ -1,9 +1,9 @@
 import * as THREE from 'three'
 
 export async function createPolyGenRenderer(
-  props: { canvas: HTMLCanvasElement; compact: boolean },
+  props: { canvas: HTMLCanvasElement; compact: boolean; forceWebGL: boolean; onDeviceLost: () => void },
 ): Promise<THREE.WebGLRenderer> {
-  if (props.compact || !('gpu' in navigator)) {
+  if (props.compact || props.forceWebGL || !('gpu' in navigator)) {
     return new THREE.WebGLRenderer({
       canvas: props.canvas, antialias: !props.compact, powerPreference: 'default'
     })
@@ -17,8 +17,13 @@ export async function createPolyGenRenderer(
       powerPreference: 'low-power',
     } as never)
 
+    renderer.onDeviceLost = info => {
+      if (!props.canvas.isConnected) return
+      console.warn('[PolyGen GPU] Device lost, switching to WebGL:', info.reason)
+      props.onDeviceLost()
+    }
     await renderer.init()
-    console.info('[PolyGen GPU] WebGPU initialized')
+    console.info('[PolyGen GPU] Renderer initialized:', getRendererBackend(renderer))
 
     return renderer as unknown as THREE.WebGLRenderer
   } catch (error) {
@@ -32,6 +37,10 @@ export async function createPolyGenRenderer(
   }
 }
 
+export function supportsContactShadows(renderer: unknown): boolean {
+  return (renderer as { isWebGLRenderer?: boolean } | null)?.isWebGLRenderer === true
+}
+
 export function getRendererBackend(
   renderer: unknown,
 ): 'webgpu' | 'webgl' | 'unknown' {
@@ -40,14 +49,13 @@ export function getRendererBackend(
     typeof renderer === 'object' &&
     'isWebGPURenderer' in renderer &&
     (renderer as { isWebGPURenderer?: boolean }).isWebGPURenderer
-  ) return 'webgpu'
+  ) {
+    // Three's WebGPURenderer may initialize its own WebGL2 backend.
+    const { backend } = renderer as { backend?: { isWebGLBackend?: boolean } }
+    return backend?.isWebGLBackend ? 'webgl' : 'webgpu'
+  }
 
-  if (
-    renderer &&
-    typeof renderer === 'object' &&
-    'isWebGLRenderer' in renderer &&
-    (renderer as { isWebGLRenderer?: boolean }).isWebGLRenderer
-  ) return 'webgl'
+  if (supportsContactShadows(renderer)) return 'webgl'
 
   return 'unknown'
 }
