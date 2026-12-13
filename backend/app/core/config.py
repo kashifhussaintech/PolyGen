@@ -29,6 +29,10 @@ R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID", "").strip()
 R2_ACCESS_KEY_ID = os.getenv("R2_ACCESS_KEY_ID", "").strip()
 R2_SECRET_ACCESS_KEY = os.getenv("R2_SECRET_ACCESS_KEY", "").strip()
 R2_BUCKET = os.getenv("R2_BUCKET", "polygen-assets").strip()
+FOUNDRY_LOCAL = not all((
+    os.getenv("POLYGEN_API_BASE_URL", "").strip(), R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET,
+))
 R2_ENDPOINT = f"https://{R2_ACCOUNT_ID}.r2.cloudflarestorage.com" if R2_ACCOUNT_ID else ""
 
 CORS_ORIGINS = [origin.strip() for origin in os.getenv("POLYGEN_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,https://localhost,http://localhost").split(",") if origin.strip()]

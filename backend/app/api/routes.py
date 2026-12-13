@@ -310,6 +310,7 @@ def get_foundry_dataset(dataset_id: str, user=Depends(get_current_user)):
 # PolyGen AI Model Foundry: persistent experiment-run control plane.
 # Run records are queued for an external worker; these routes never simulate training.
 from app.services import foundry_runs as foundry_runs_service
+from app.services import local_foundry
 from app.services import foundry_automations as foundry_automations_service
 
 
@@ -320,11 +321,12 @@ class FoundryRunRequest(BaseModel):
 
 
 @router.post("/foundry/runs", status_code=202)
-def create_foundry_run(payload: FoundryRunRequest, user=Depends(get_current_user)):
+def create_foundry_run(payload: FoundryRunRequest, background_tasks: BackgroundTasks, user=Depends(get_current_user)):
     require_model_access(payload.model_id, user, "editor")
     require_dataset_access(payload.dataset_id, user, "editor")
     try:
-        return foundry_runs_service.create_run(**payload.model_dump())
+        run = foundry_runs_service.create_run(**payload.model_dump())
+        return local_foundry.schedule(run, background_tasks)
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
@@ -344,7 +346,8 @@ def get_foundry_runs(
         return {
             "items": foundry_runs_service.list_runs(
                 project_id=project_id, model_id=model_id, status=status, limit=limit
-            )
+            ),
+            "local": local_foundry.FOUNDRY_LOCAL,
         }
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

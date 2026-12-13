@@ -12,6 +12,7 @@ services:
       POLYGEN_STORAGE_DIR: /var/lib/polygen/storage/assets
       POLYGEN_AUTH_JWT_SECRET: ${POLYGEN_AUTH_JWT_SECRET:?Set a unique 32+ byte auth signing secret}
       POLYGEN_FOUNDRY_WORKER_TOKEN: ${POLYGEN_FOUNDRY_WORKER_TOKEN:?Set a unique 32+ byte worker token}
+      POLYGEN_API_BASE_URL: ${POLYGEN_API_BASE_URL:-}
       POLYGEN_CORS_ORIGINS: ${POLYGEN_CORS_ORIGINS:-http://localhost:5173}
       POLYGEN_AUTOMATION_LLM_BASE_URL: ${POLYGEN_AUTOMATION_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
       POLYGEN_AUTOMATION_LLM_API_KEY: ${POLYGEN_AUTOMATION_LLM_API_KEY:-}

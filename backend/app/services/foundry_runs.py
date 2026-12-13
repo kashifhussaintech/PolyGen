@@ -207,7 +207,7 @@ def _validate_lease_seconds(lease_seconds):
         raise ValueError(f"Lease duration must be between {MIN_LEASE_SECONDS} and {MAX_LEASE_SECONDS} seconds")
 
 
-def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=None, task_types=None, capabilities=None):
+def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=None, task_types=None, capabilities=None, *, run_id=None):
     worker_id = (worker_id or "").strip()
     if not worker_id or len(worker_id) > MAX_WORKER_ID_LENGTH:
         raise ValueError("Worker ID is required and must be at most 120 characters")
@@ -222,6 +222,9 @@ def claim_next_run(worker_id, lease_seconds=DEFAULT_LEASE_SECONDS, frameworks=No
         con.execute("BEGIN IMMEDIATE")
         clauses = ["r.status='queued'"]
         values = []
+        if run_id is not None:
+            clauses.append("r.id=?")
+            values.append(run_id)
         if capabilities is not None:
             if not isinstance(capabilities, (list, tuple)) or not 1 <= len(capabilities) <= 20:
                 raise ValueError("Worker capabilities must contain 1 to 20 framework/task pairs")

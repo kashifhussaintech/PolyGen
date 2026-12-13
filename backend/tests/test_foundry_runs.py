@@ -77,6 +77,41 @@ def run_context(tmp_path, monkeypatch):
     return project, model
 
 
+def test_local_fallback_targets_only_submitted_run(run_context, monkeypatch, tmp_path):
+    import asyncio
+    import hashlib
+    from fastapi import BackgroundTasks
+    from app.services import foundry_artifacts, local_foundry
+
+    _, model = run_context
+    monkeypatch.setattr(local_foundry, "FOUNDRY_LOCAL", True)
+    monkeypatch.setattr(foundry_artifacts, "FOUNDRY_LOCAL", True)
+    monkeypatch.setattr(foundry_artifacts, "DATABASE_PATH", foundry_runs.DATABASE_PATH)
+    monkeypatch.setattr(local_foundry.foundry_automations, "trigger_event", lambda *a, **kw: None)
+    source = tmp_path / "data.csv"
+    source.write_text("x,target\n1,yes\n")
+    metadata = {"sha256": hashlib.sha256(source.read_bytes()).hexdigest()}
+    monkeypatch.setattr(foundry_datasets, "get_dataset_file", lambda _: (source, metadata))
+    monkeypatch.setattr(local_foundry, "TRAINER", source)
+
+    def train(context, path, output):
+        assert path == source
+        output.write_bytes(b"test model")
+        return {"accuracy": 0.9}, output
+
+    monkeypatch.setattr(local_foundry, "_trainer", lambda: train)
+    older, current = [foundry_runs.create_run(model_id=model["id"], dataset_id="dataset-1") for _ in range(2)]
+    tasks = BackgroundTasks()
+    assert local_foundry.schedule(current, tasks)["local"]
+    asyncio.run(tasks())
+    assert foundry_runs.get_run(older["id"])["status"] == "queued"
+    result = foundry_runs.get_run(current["id"])
+    assert result["status"] == "succeeded"
+    assert result["artifact_uri"].startswith("polygen-local://")
+    monkeypatch.setattr(local_foundry, "FOUNDRY_LOCAL", False)
+    assert local_foundry.schedule(older, BackgroundTasks()) == older
+
+
 def test_run_is_persisted_as_queued_with_immutable_parameters(run_context):
     project, model = run_context
     run = foundry_runs.create_run(

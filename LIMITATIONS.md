@@ -34,7 +34,9 @@ If offline, say “Live 3D generation needs the GPU Space. I’ll show a previou
 4. Enter `a red cube`, tap **Generate 3D asset** once, wait for the GPU job, then drag to rotate the model. Confirm the asset appears in the library.
 5. Press Ctrl+C in PowerShell to close the tunnel. An already running backend stays up. Use **Change server** again when the URL changes.
 
-### Hosted Foundry requirements
+## Hosted Foundry requirements
+
+Set `POLYGEN_API_BASE_URL` to the hosted API URL ending in `/api`. Without it or complete R2 settings, scikit-learn classification and regression run locally with SQLite artifacts (16 MiB models, 1 MiB serving trees). Restart the API after environment changes. For a checkout, install the CPU worker dependencies in the backend environment with `backend\.venv311\Scripts\python.exe -m pip install -r worker/requirements.txt`. Compose uses its companion CPU worker.
 
 On a Docker host, run `docker compose --env-file .env -f deploy/compose.yaml up -d --build api tabular-worker`. Expose the API through trusted HTTPS, configure `POLYGEN_CORS_ORIGINS`, enroll the owner, and set `POLYGEN_AUTH_JWT_SECRET` and `POLYGEN_FOUNDRY_WORKER_TOKEN`. Compose maps the latter to `POLYGEN_WORKER_TOKEN` and sets `POLYGEN_API_BASE_URL=http://api:8000/api`.
 

@@ -29,6 +29,7 @@ class FakeR2Client:
 
 @pytest.fixture
 def artifact_context(tmp_path, monkeypatch):
+    monkeypatch.setattr(artifacts, "FOUNDRY_LOCAL", False)
     payload = b"polygen model artifact test bytes"
     monkeypatch.setattr(artifacts, "DATABASE_PATH", tmp_path / "artifacts.db")
     monkeypatch.setattr(artifacts, "R2_BUCKET", "test-artifacts")
@@ -79,6 +80,7 @@ def test_artifact_upload_validates_digest_size_and_extension(artifact_context):
 
 
 def test_artifact_verification_rejects_wrong_size_or_signed_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr(artifacts, "FOUNDRY_LOCAL", False)
     payload = b"model payload"
     monkeypatch.setattr(artifacts, "DATABASE_PATH", tmp_path / "artifact-mismatch.db")
     monkeypatch.setattr(artifacts, "R2_BUCKET", "test-artifacts")

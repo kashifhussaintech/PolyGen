@@ -19,7 +19,7 @@ import FoundryAutomationStudio from './FoundryAutomationStudio'
 import { authenticatedFetch } from '../lib/auth'
 
 type Project = { id: string; name: string; description?: string }
-type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null; lifecycle_status?: string }
+type Model = { id: string; name: string; task_type: string; framework: string; project_id: string | null; lifecycle_status?: string; configuration?: { target_column?: string } }
 type DatasetColumn = {
   name: string
   inferred_type: string
@@ -55,6 +55,7 @@ type TrackingHistory = {
   checkpoints: Array<{ id: number; name: string; step: number; artifact_uri: string; metrics: Record<string, number>; created_at: string }>
 }
 type ExperimentRun = {
+  local?: boolean
   id: string
   model_id: string
   dataset_id: string
@@ -113,6 +114,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [runs, setRuns] = useState<ExperimentRun[]>([])
+  const [localWorker, setLocalWorker] = useState(false)
   const [trackingRunId, setTrackingRunId] = useState('')
   const [tracking, setTracking] = useState<TrackingHistory | null>(null)
   const [trackingLoading, setTrackingLoading] = useState(false)
@@ -202,13 +204,14 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       const [modelResult, datasetResult, runResult] = await Promise.all([
         readResponse<{ items: Model[] }>(modelResponse),
         readResponse<{ items: Dataset[] }>(datasetResponse),
-        readResponse<{ items: ExperimentRun[] }>(runResponse),
+        readResponse<{ items: ExperimentRun[], local?: boolean }>(runResponse),
       ])
       if (requestSequence !== projectLoadSequenceRef.current) return
       const nextDatasets = datasetResult.items ?? []
       setModels(modelResult.items ?? [])
       setDatasets(nextDatasets)
       setRuns(runResult.items ?? [])
+      setLocalWorker(Boolean(runResult.local))
       setTrackingRunId('')
       setTracking(null)
       setRunModelId(current => modelResult.items?.some(model => model.id === current) ? current : modelResult.items?.[0]?.id ?? '')
@@ -399,9 +402,12 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
         throw new Error('Experiment parameters must be a JSON object.')
       }
-      if (supportsServingTree && serveTree) {
-        parameters.serve_tree = true
-        parameters.target_column = target.trim()
+      if (supportsServingTree && serveTree) parameters.serve_tree = true
+      if (supportsServingTree && (serveTree || localWorker)) {
+        if (target.trim()) parameters.target_column = target.trim()
+        if (!parameters.target_column && !runModel?.configuration?.target_column) {
+          throw new Error('Enter the CSV target column before starting training.')
+        }
       }
       const response = await apiFetch(apiBase + '/foundry/runs', {
         method: 'POST',
@@ -410,7 +416,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
       })
       const run = await readResponse<ExperimentRun>(response)
       setRuns(current => [run, ...current.filter(item => item.id !== run.id)])
-      setNotice('Experiment submitted to the worker queue.')
+      setNotice(run.local ? 'Tabular worker running locally. Experiment queued.' : 'Experiment submitted to the worker queue.')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not queue experiment')
     } finally {
@@ -770,7 +776,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             </select>
           </label>
           {supportsServingTree && <label><input type="checkbox" checked={serveTree} onChange={event => setServeTree(event.target.checked)} /> Train a serving tree with numeric features</label>}
-          {supportsServingTree && serveTree && <label className="foundry-field"><span>Target column</span><input required value={target} onChange={event => setTarget(event.target.value)} /></label>}
+          {supportsServingTree && (serveTree || localWorker) && <label className="foundry-field"><span>Target column</span><input value={target} onChange={event => setTarget(event.target.value)} /></label>}
           <label className="foundry-field foundry-run-parameters">
             <span>Experiment parameters <em>JSON object · max 50 KB</em></span>
             <textarea value={runParameters} onChange={event => setRunParameters(event.target.value)} rows={3} spellCheck={false} disabled={busy} />
@@ -779,7 +785,9 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
             <Play size={14} /> Queue experiment
           </button>
         </form>
-        <div className="foundry-run-boundary"><AlertTriangle size={14} /> Queued experiments run when a connected worker supports the selected model framework and task.</div>
+        <div className="foundry-run-boundary"><AlertTriangle size={14} /> {localWorker
+          ? 'Tabular experiments running locally · Models saved on the API host. Other tasks need a compatible worker.'
+          : 'Queued experiments run when a connected worker supports the selected model framework and task.'}</div>
         {runs.length === 0 ? (
           <div className="foundry-empty-inline">No experiments queued for this workspace.</div>
         ) : (

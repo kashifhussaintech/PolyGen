@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
-from app.core.config import DATABASE_PATH, FOUNDRY_LOCAL_TREES, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET
+from app.core.config import DATABASE_PATH, FOUNDRY_LOCAL, FOUNDRY_LOCAL_TREES, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET
 from app.core.sqlite import connect_database
 
 MAX_ARTIFACT_BYTES = 512 * 1024 * 1024
@@ -120,10 +120,14 @@ def create_upload(project_id, run_id, worker_id, filename, content_type, sha256,
     artifact_id = str(uuid.uuid4())
     storage_key = f"foundry-artifacts/{project_id}/{run_id}/{artifact_id}/{filename}"
     normalized_hash = sha256.lower()
-    use_local_storage = FOUNDRY_LOCAL_TREES and filename == SERVING_TREE_FILENAME
+    use_local_storage = (FOUNDRY_LOCAL_TREES and filename == SERVING_TREE_FILENAME) or (
+        FOUNDRY_LOCAL and filename in {SERVING_TREE_FILENAME, "model.joblib"}
+    )
     if use_local_storage:
-        if size_bytes > MAX_SERVING_TREE_BYTES:
+        if filename == SERVING_TREE_FILENAME and size_bytes > MAX_SERVING_TREE_BYTES:
             raise ValueError("A local serving tree must be at most 1 MiB")
+        if size_bytes > 16 * 1024 * 1024:
+            raise ValueError("A local model must be at most 16 MiB")
         upload_url = None
     else:
         upload_url = _r2_client().generate_presigned_url(
