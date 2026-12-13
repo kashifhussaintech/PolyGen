@@ -1,5 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from pydantic import BaseModel, Field
@@ -742,11 +742,14 @@ def download_foundry_worker_dataset(
     if result is None:
         raise HTTPException(status_code=404, detail="Run dataset not found")
     path, metadata = result
-    return FileResponse(
-        path,
-        filename=Path(metadata["original_filename"]).name,
+
+    # Read file into memory (datasets are small, max 20MB)
+    content = path.read_bytes()
+    return Response(
+        content=content,
         media_type="text/csv" if metadata["format"] == "csv" else "application/json",
         headers={
+            "Content-Disposition": f'attachment; filename="{Path(metadata["original_filename"]).name}"',
             "X-PolyGen-Dataset-SHA256": metadata["sha256"],
             "X-PolyGen-Dataset-Format": metadata["format"],
         },
