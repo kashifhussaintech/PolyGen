@@ -28,7 +28,12 @@ Backend: `cd backend; pytest -q`
 Frontend: `cd frontend; npm run build; npm test`
 
 ## Limitations
-Hugging Face free ZeroGPU has a small daily GPU allowance and queueing; it is not unlimited or guaranteed production compute. A real GPU smoke test is required after deploying the worker. Do not expose the API publicly without authentication, quotas, rate limiting, and private storage.
+
+The included Shap-E Space generates a single GLB from text or one reference image. It does not guarantee accurate dimensions, fine detail, complete surfaces or print-ready geometry. Inspect the mesh before reuse. Queue depth, GPU availability, inference and transfer time vary. A job can time out or return an empty mesh. Foundry's local training fallback covers scikit-learn tabular classification and regression. Other jobs need a compatible worker.
+
+See the [demo checklist](DEMO_CHECKLIST.md) before presenting.
+
+ZeroGPU has a daily allowance. Run a real GPU smoke test after deployment. Keep authentication, quotas, rate limits and private storage enabled.
 
 ## One-command Windows setup
 From VS Code PowerShell at the project root run `powershell -ExecutionPolicy Bypass -File .\scripts\MASTER_SETUP.ps1`. To create a private `kashifhussaintech/PolyGen` GitHub repository, run `powershell -ExecutionPolicy Bypass -File .\scripts\MASTER_SETUP.ps1 -CommitAndPush` after installing GitHub CLI and running `gh auth login`. Add `-PublicRepo` only if you explicitly want a public repository. The script checks that any existing `origin` is exactly the PolyGen repository before pushing.
