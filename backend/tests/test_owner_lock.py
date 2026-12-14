@@ -126,3 +126,66 @@ def test_invalid_login_fields_do_not_echo_password(isolated):
     result = TestClient(app).post("/api/auth/login", json={"password":PASSWORD,"code":"bad"})
     assert result.status_code == 422
     assert PASSWORD not in result.text
+
+
+def test_first_login_after_enrollment_works(isolated, monkeypatch):
+    """Test that first login after enrollment succeeds even in the same time window.
+
+    The fix sets last_step = step - 1 in enroll(), so the first login can use
+    a code from the same step (current 30-second window).
+    """
+    import pyotp
+    import time
+    from app import owner
+    from app.services import auth
+    from types import SimpleNamespace
+
+    # Use a fixed time for the test
+    fixed_time = 1700000000
+    step = fixed_time // 30
+    seed = pyotp.random_base32()
+    code = pyotp.TOTP(seed).at(fixed_time)
+
+    # Mock time to return our fixed time
+    monkeypatch.setattr(time, "time", lambda: fixed_time)
+
+    # Enroll owner at this fixed time
+    uid = owner.enroll("test@example.com", "test-password-phrase-16", seed, code)
+    assert uid is not None
+
+    # Now try to login in the SAME time window (same step)
+    # This should work because enroll() sets last_step = step - 1
+    creds = owner.Credentials(email="test@example.com", password="test-password-phrase-16", code=code)
+    token, user = owner.login(creds, SimpleNamespace(client=SimpleNamespace(host="127.0.0.1")), "web")
+    assert token is not None
+    assert user["email"] == "test@example.com"
+
+    # Second login with SAME code should fail (replay protection)
+    # The first login updated last_step to current step, so same code is now rejected
+    try:
+        owner.login(creds, SimpleNamespace(client=SimpleNamespace(host="127.0.0.1")), "web")
+        assert False, "Second login with same code should have failed"
+    except Exception as e:
+        assert "Sign-in failed" in str(e) or "401" in str(e)
+
+
+def test_used_totp_code_rejected_second_time(enrolled):
+    """Test that a TOTP code can only be used once."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    api = TestClient(app)
+    path = "/api/auth/login"
+
+    # First login should succeed
+    response = api.post(path, json=enrolled)
+    assert response.status_code == 200
+    token = response.json()["access_token"]
+
+    # Second login with same code should fail (401)
+    response = api.post(path, json=enrolled)
+    assert response.status_code == 401
+
+    # Token should be revoked
+    from app import owner
+    assert owner.resolve(token, "web") is None

@@ -33,3 +33,6 @@ private-backups/
 backend/storage/datasets/
 
 keys/
+
+demo-check.png
+*.log

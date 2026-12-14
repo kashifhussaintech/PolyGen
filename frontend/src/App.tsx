@@ -14,6 +14,7 @@ import type { AssetQualityFilter, AssetSort } from './asset-library'
 
 import { API, isAndroid } from './apiBase'
 import { registerPlugin } from '@capacitor/core'
+import { App as CapacitorApp } from '@capacitor/app'
 import { readSession } from './lib/auth'
 const saver = registerPlugin<{save(options: {endpoint:string, token:string, asset:string}): Promise<void>}>('ModelExport')
 const website = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined
@@ -152,6 +153,23 @@ export default function App() {
   const [providerReady, setProviderReady] = useState(false)
   const [storageMode, setStorageMode] = useState('local')
   const seenJobStatusesRef = useRef<Record<string, Job['status']>>({})
+
+  useEffect(() => {
+    if (!isAndroid) return
+    let listenerHandle: { remove: () => void } | null = null
+    CapacitorApp.addListener('backButton', ({ canGoBack }: { canGoBack: boolean }) => {
+      if (tab !== 'create') {
+        setTab('create')
+        return
+      }
+      if (canGoBack) {
+        window.history.back()
+      } else {
+        CapacitorApp.exitApp()
+      }
+    }).then(handle => { listenerHandle = handle })
+    return () => { listenerHandle?.remove() }
+  }, [isAndroid, tab])
 
   function connectionState(resource: string) {
     return <div className="empty-state" role="status">

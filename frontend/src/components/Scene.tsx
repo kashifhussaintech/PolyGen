@@ -87,6 +87,7 @@ function GroundShadow() {
   // Drei's depth and blur passes require the classic WebGL renderer, even
   // when WebGPURenderer has fallen back to its internal WebGL2 backend.
   const supported = useThree(state => supportsContactShadows(state.gl))
+
   if (!supported) return null
   return <ContactShadows frames={1} resolution={256}
     position={[0, -1.12, 0]} opacity={0.35} scale={5} blur={2.5} />

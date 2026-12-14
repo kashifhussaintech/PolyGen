@@ -347,9 +347,12 @@ def record_rate_limit_failure(identity, max_attempts=10, window_seconds=900, blo
         raise PermissionError(f"Too many attempts. Try again in {blocked - now} seconds.")
 
 
+# Shared ceiling with routes.py so no env value can cause ValueError
+CONSUME_RATE_LIMIT_MAX_ATTEMPTS_CEILING = 100
+
 def consume_rate_limit(identity, max_attempts=5, window_seconds=3600):
     """Count a request before an expensive or abuse-prone operation."""
-    if not 1 <= max_attempts <= 100 or not 1 <= window_seconds <= 86400:
+    if not 1 <= max_attempts <= CONSUME_RATE_LIMIT_MAX_ATTEMPTS_CEILING or not 1 <= window_seconds <= 86400:
         raise ValueError("Invalid rate-limit policy")
     key_hash = _rate_key(identity)
     now = _now()
