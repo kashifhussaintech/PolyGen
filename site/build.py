@@ -65,8 +65,8 @@ for slug,(title,desc,content) in pages.items():
 <body><a class="skip" href="#main">Skip to content</a><header><a class="brand" href="/"><img width="32" height="32" alt="" src="/mark.svg">PolyGen</a>
 <nav><a href="/#workflow">Workflow</a><a href="/#pricing">Pricing</a>{studio}<form class="logout" action="/owner/logout" method="post"><button>Sign out</button></form></nav></header>
 <main id="main">{content}</main>
-<footer><div>PolyGen · Md. Kashif Hussain · Hyderabad, India<br><a href="mailto:{args.email}">{args.email}</a></div>
-<nav><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="/refunds.html">Refunds &amp; cancellation</a></nav></footer></body></html>"""
+<footer><div>© 2026 PolyGen · Md. Kashif Hussain · Hyderabad, India<br><a href="mailto:{args.email}">{args.email}</a></div>
+<nav><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms</a><a href="/refunds.html">Refunds &amp; cancellation</a></nav></footer></body></html>"""
     (out/f"{slug}.html").write_text(page,encoding="utf8")
 (out/"robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {args.origin}/sitemap.xml\n")
 (out/"sitemap.xml").write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+

@@ -9,7 +9,6 @@ import {
   ContactShadows,
   AdaptiveDpr,
   OrbitControls,
-
 } from '@react-three/drei'
 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -39,21 +38,21 @@ function PlaceholderModel({ wireframe = false }) {
 }
 
 function disposeScene(scene: Group) {
-    scene.traverse(object => {
-      if ('geometry' in object && object.geometry && typeof object.geometry === 'object' && 'dispose' in object.geometry) {
-        (object.geometry as {dispose():void}).dispose()
-      }
-      if (!('material' in object) || !object.material) return
-      const materials = Array.isArray(object.material) ? object.material : [object.material]
-      materials.forEach(material => {
-        for (const value of Object.values(material)) {
-          if (value && typeof value === 'object' && 'isTexture' in value) {
-            (value as {isTexture:boolean, dispose():void}).dispose()
-          }
+  scene.traverse(object => {
+    if ('geometry' in object && object.geometry && typeof object.geometry === 'object' && 'dispose' in object.geometry) {
+      (object.geometry as {dispose():void}).dispose()
+    }
+    if (!('material' in object) || !object.material) return
+    const materials = Array.isArray(object.material) ? object.material : [object.material]
+    materials.forEach(material => {
+      for (const value of Object.values(material)) {
+        if (value && typeof value === 'object' && 'isTexture' in value) {
+          (value as {isTexture:boolean, dispose():void}).dispose()
         }
-        material.dispose()
-      })
+      }
+      material.dispose()
     })
+  })
 }
 
 function GeneratedModel({ url, wireframe, onProgress, onError, onReady }: {
@@ -205,7 +204,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
 
         {modelUrl && status === 'loading' && (
           <div className="model-state" role="status">
-            Loading model{progress === null ? '?' : ` ${progress}%`}
+            Loading model{progress === null ? '…' : ` ${progress}%`}
           </div>
         )}
         {modelUrl && status === 'failed' && (

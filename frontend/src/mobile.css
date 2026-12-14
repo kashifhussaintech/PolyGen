@@ -52,3 +52,13 @@
  .main .scene-caption {display:none}
  .main .scene-wrap {min-height:0}
 }
+
+button.brand { border: 0; background: transparent; color: inherit; cursor: pointer }
+.main .footer { gap: 14px; flex-wrap: wrap; color: #a5bcb5; font: 13px/1.5 system-ui }
+.footer a, .info-page a { color: var(--accent) }
+.info-page { max-width: 42rem; margin: 10vh auto; padding: 1.5rem; line-height: 1.65 }
+.info-page strong { color: var(--accent) }
+@media(max-width:760px) {
+  .main .scene-inspector { transform: none }
+  .main .notice { bottom: calc(76px + env(safe-area-inset-bottom)); overflow-wrap: anywhere }
+}
