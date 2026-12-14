@@ -1,4 +1,4 @@
-import { Suspense, memo, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, memo, useEffect, useRef, useState } from 'react'
 import type { OrbitControls as OrbitControlsType } from 'three-stdlib'
 import { Canvas, useThree } from '@react-three/fiber'
 import { createPolyGenRenderer, getRendererBackend, supportsContactShadows } from '../gpu/GPURenderer'
@@ -9,8 +9,11 @@ import {
   ContactShadows,
   AdaptiveDpr,
   OrbitControls,
-  useGLTF,
+
 } from '@react-three/drei'
+
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { Group } from 'three'
 
 function PlaceholderModel({ wireframe = false }) {
   return (
@@ -35,33 +38,7 @@ function PlaceholderModel({ wireframe = false }) {
   )
 }
 
-function GeneratedModel({
-  url,
-  wireframe,
-}: {
-  url: string
-  wireframe: boolean
-}) {
-  const { scene } = useGLTF(url)
-
-  const invalidate = useThree(state => state.invalidate)
-  useEffect(() => {
-    // Every selected asset has an exclusive local blob URL.
-    scene.traverse(object => {
-      if (!('material' in object) || !object.material) return
-      const materials = Array.isArray(object.material) ? object.material : [object.material]
-      materials.forEach(material => {
-        if ('wireframe' in material && material.wireframe !== wireframe) {
-          material.wireframe = wireframe
-          material.needsUpdate = true
-        }
-      })
-    })
-    invalidate()
-  }, [scene, wireframe, invalidate])
-
-  useEffect(() => () => {
-    useGLTF.clear(url)
+function disposeScene(scene: Group) {
     scene.traverse(object => {
       if ('geometry' in object && object.geometry && typeof object.geometry === 'object' && 'dispose' in object.geometry) {
         (object.geometry as {dispose():void}).dispose()
@@ -77,8 +54,52 @@ function GeneratedModel({
         material.dispose()
       })
     })
-  }, [scene, url])
-  return <primitive object={scene} />
+}
+
+function GeneratedModel({ url, wireframe, onProgress, onError, onReady }: {
+  url: string
+  wireframe: boolean
+  onProgress: (percent: number | null) => void
+  onError: () => void
+  onReady: () => void
+}) {
+  const [scene, setScene] = useState<Group>()
+  useEffect(() => {
+    let active = true
+    let loaded: Group | undefined
+    onProgress(null)
+    new GLTFLoader().load(url, result => {
+      if (!active) return disposeScene(result.scene)
+      loaded = result.scene
+      setScene(loaded)
+      onReady()
+    }, event => {
+      if (active) onProgress(event.total > 0 ? Math.min(100, Math.floor(event.loaded * 100 / event.total)) : null)
+    }, () => { if (active) onError() })
+    return () => {
+      active = false
+      if (loaded) disposeScene(loaded)
+    }
+  }, [url, onProgress, onReady, onError])
+
+  const invalidate = useThree(state => state.invalidate)
+  useEffect(() => {
+    if (!scene) return
+    scene.traverse(object => {
+      if (!('material' in object) || !object.material) return
+      const materials = Array.isArray(object.material) ? object.material : [object.material]
+      materials.forEach(material => {
+        if ('wireframe' in material && material.wireframe !== wireframe) {
+          material.wireframe = wireframe
+          material.needsUpdate = true
+        }
+      })
+    })
+    invalidate()
+  }, [scene, wireframe, invalidate])
+
+  if (!scene) return null
+  return <Bounds fit clip observe margin={1.3}><Center><primitive object={scene} /></Center></Bounds>
 }
 
 const compact = window.matchMedia('(pointer: coarse), (max-width: 760px)').matches
@@ -101,6 +122,16 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
   const [rendererBackend, setRendererBackend] = useState<
     'webgpu' | 'webgl' | 'unknown'
   >('unknown')
+
+  const [retryCount, setRetryCount] = useState(0)
+  const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading')
+  const [progress, setProgress] = useState<number | null>(null)
+  const onProgress = useCallback((value: number | null) => {
+    setStatus('loading')
+    setProgress(value)
+  }, [])
+  const onError = useCallback(() => setStatus('failed'), [])
+  const onReady = useCallback(() => setStatus('ready'), [])
 
   function resetCamera() {
     controls.current?.reset()
@@ -146,14 +177,9 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
 
           <Suspense fallback={<PlaceholderModel />}>
             {modelUrl ? (
-              <Bounds fit clip observe margin={1.3}>
-                <Center>
-                  <GeneratedModel
-                    url={modelUrl}
-                    wireframe={wireframe}
-                  />
-                </Center>
-              </Bounds>
+              <GeneratedModel key={JSON.stringify([modelUrl, retryCount])}
+                url={modelUrl} wireframe={wireframe}
+                onProgress={onProgress} onError={onError} onReady={onReady} />
             ) : (
               <PlaceholderModel wireframe={wireframe} />
             )}
@@ -177,6 +203,17 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
           />
         </Canvas>
 
+        {modelUrl && status === 'loading' && (
+          <div className="model-state" role="status">
+            Loading model{progress === null ? '?' : ` ${progress}%`}
+          </div>
+        )}
+        {modelUrl && status === 'failed' && (
+          <div className="model-state" role="alert">
+            Could not load this model.
+            <button type="button" onClick={() => { onProgress(null); setRetryCount(n => n + 1) }}>Retry</button>
+          </div>
+        )}
         <div className="scene-inspector">
           <button
             type="button"

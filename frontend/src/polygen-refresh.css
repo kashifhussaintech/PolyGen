@@ -1,9 +1,9 @@
 /* PolyGen studio refresh: additive styling; existing functionality is retained. */
-:root { color-scheme: dark; }
+:root { --accent: #b8e6cd; color-scheme: dark; }
 body { min-width: 0; background: #0b171b; color: #eef5f2; }
 .sidebar { background: #102025; border-color: #294047; padding-top: 28px; }
 .brand { font-size: 23px; letter-spacing: -1px; }
-.brand-mark { background: #b8e6cd; color: #15302a; box-shadow: none; }
+.brand-mark { background: var(--accent); color: #15302a; box-shadow: none; }
 .brand-dot, .eyebrow { color: #a4d8bb; }
 .nav-label { color: #829d99; }
 .nav-item { min-height: 42px; font-size: 13px; color: #a4b9b5; }
@@ -308,3 +308,13 @@ body { min-width: 0; background: #0b171b; color: #eef5f2; }
 }
 @keyframes studio-enter { from { opacity: .35; translate: 0 4px; } }
 @keyframes studio-pulse { to { opacity: .35; } }
+
+.model-state {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
+  z-index: 2; width: max-content; max-width: 90%; padding: 12px;
+  color: var(--accent); background: #102025; border-radius: 6px; text-align: center;
+}
+.model-state button {
+  margin-left: 10px; padding: 8px 12px; border: 0; border-radius: 5px;
+  background: var(--accent); color: #15302a; cursor: pointer;
+}
