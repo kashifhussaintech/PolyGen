@@ -18,6 +18,9 @@ artifacts/
 backend/data/*.db-shm
 backend/data/*.db-wal
 frontend/tsconfig.tsbuildinfo
+frontend/test-results/
+*.bak
+scene-preserve-*/
 
 # Owner-only data and local operator files
 *.db
