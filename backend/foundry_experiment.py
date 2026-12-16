@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Run a complete Foundry experiment via API: project, model, dataset, run, worker."""
-import pyotp
+from owner_prompt import login, worker_token
 import httpx
 import json
 import csv
@@ -11,27 +11,6 @@ import sys
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).parent / "worker"))
 
 API_BASE = "http://127.0.0.1:8002/api"
-EMAIL = "test@polygen.local"
-PASSWORD = "TestPassphrase123456"
-TOTP_SEED = "56ETRKFDR4CPKXL2MVDXMTMBN472ICDB"
-
-def get_totp_code():
-    return pyotp.TOTP(TOTP_SEED).now()
-
-def login():
-    """Login and return access token."""
-    code = get_totp_code()
-    print(f"Using TOTP code: {code}")
-    resp = httpx.post(f"{API_BASE}/auth/login",
-                      json={'email': EMAIL, 'password': PASSWORD, 'code': code},
-                      timeout=10)
-    print(f"Login status: {resp.status_code}")
-    if resp.status_code != 200:
-        print(f"Login failed: {resp.text}")
-        sys.exit(1)
-    data = resp.json()
-    print(f"Logged in as: {data['user']['email']}")
-    return data['access_token']
 
 def create_project(token):
     """Create a Foundry project."""
@@ -40,7 +19,6 @@ def create_project(token):
     resp = httpx.post(f"{API_BASE}/foundry/projects", headers=headers, json=payload, timeout=10)
     print(f"Create project status: {resp.status_code}")
     if resp.status_code != 201:
-        print(f"Failed: {resp.text}")
         sys.exit(1)
     project = resp.json()
     print(f"Created project: {project['id']} - {project['name']}")
@@ -60,7 +38,6 @@ def create_model(token, project_id):
     resp = httpx.post(f"{API_BASE}/foundry/models", headers=headers, json=payload, timeout=10)
     print(f"Create model status: {resp.status_code}")
     if resp.status_code != 201:
-        print(f"Failed: {resp.text}")
         sys.exit(1)
     model = resp.json()
     print(f"Created model: {model['id']} - {model['name']}")
@@ -101,7 +78,6 @@ def upload_dataset(token, project_id, model_id):
     resp = httpx.post(f"{API_BASE}/foundry/datasets", headers=headers, files=files, data=data, timeout=30)
     print(f"Upload dataset status: {resp.status_code}")
     if resp.status_code != 201:
-        print(f"Failed: {resp.text}")
         sys.exit(1)
     dataset = resp.json()
     print(f"Uploaded dataset: {dataset['id']} - {dataset.get('original_filename')} - status: {dataset.get('status')}")
@@ -114,7 +90,6 @@ def create_run(token, model_id, dataset_id):
     resp = httpx.post(f"{API_BASE}/foundry/runs", headers=headers, json=payload, timeout=10)
     print(f"Create run status: {resp.status_code}")
     if resp.status_code != 202:
-        print(f"Failed: {resp.text}")
         sys.exit(1)
     run = resp.json()
     print(f"Created run: {run['id']} - status: {run.get('status')}")
@@ -141,16 +116,13 @@ def run_worker_once():
     env = os.environ.copy()
     env["PYTHONPATH"] = str(project_root / "worker")
     env["POLYGEN_API_BASE_URL"] = API_BASE
-    env["POLYGEN_WORKER_TOKEN"] = "gVW2V_Kc99zUBIUHNpiZVAdulpcibVTZJE81jGr5Ew_I1nTftmDW4A_pYC7weldOaUnl85mS5dwbvXmQM0R_Mw"
+    env["POLYGEN_WORKER_TOKEN"] = worker_token()
 
     python_exe = base_dir / ".venv311" / "Scripts" / "python.exe"
     result = subprocess.run([
         str(python_exe), "-m", "polygen_worker", "--once"
     ], cwd=project_root, env=env, capture_output=True, text=True, timeout=120)
 
-    print(f"Worker stdout:\n{result.stdout}")
-    if result.stderr:
-        print(f"Worker stderr:\n{result.stderr}")
     print(f"Worker exited with code: {result.returncode}")
     return result.returncode
 
@@ -158,7 +130,7 @@ def main():
     print("=== PolyGen Foundry Experiment ===\n")
 
     # Login
-    token = login()
+    token = login(API_BASE)
 
     # Create project
     project_id = create_project(token)

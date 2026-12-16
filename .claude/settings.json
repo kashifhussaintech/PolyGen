@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(frontend/.env.local)",
+      "Read(node_modules/**)",
+      "Read(.venv/**)",
+      "Read(dist/**)",
+      "Read(frontend/android/app/build/**)",
+      "Read(backend/data/**)",
+      "Read(backend/storage/**)",
+      "Read(*.pem)",
+      "Read(*.key)"
+    ]
+  }
+}

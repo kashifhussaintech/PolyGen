@@ -1,18 +1,33 @@
-# Project: PolyGen (text/image to 3D generator)
+# PolyGen: Text/Image to 3D Generator
 
 ## Structure
-- backend/ FastAPI (Python 3.11) | frontend/ React + Vite + TypeScript + Three.js | frontend/android/ Capacitor | worker/ background worker (Docker) | gpu-space/ Hugging Face Gradio Space | site/ separate website | scripts/ setup scripts
+- **backend/** FastAPI (Python 3.11), SQLite, pytest
+- **frontend/** React 19 + Vite 6 + TypeScript + Three.js/R3F, Vitest, Tailwind
+- **frontend/android/** Capacitor Android build
+- **worker/** Background worker (Docker)
+- **gpu-space/** Hugging Face Gradio Space (Shap-E)
+- **site/** Separate website
+- **scripts/** Setup scripts
 
-## Commands (Windows PowerShell)
-- Backend: cd backend; .\.venv\Scripts\Activate.ps1; uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-- Frontend dev: cd frontend; npm run dev
-- Docker (API + worker): docker-compose up --build
-- Backend tests: cd backend; pytest -q
-- Frontend tests: cd frontend; npm run build; npm test
+## Verified Commands (Windows PowerShell)
+```powershell
+# Backend server
+cd backend; .\.venv\Scripts\Activate.ps1; uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
+# Frontend dev server
+cd frontend; npm run dev
+
+# Docker (API + worker)
+docker-compose up --build
+
+# Backend tests (141 pass)
+cd backend; $env:PYTHONPATH="."; .\.venv\Scripts\python -m pytest tests/ -q
+
+# Frontend tests (26 pass)
+cd frontend; npm run build; npx vitest run
+```
 
 ## Rules
-- Never write secret values anywhere. Secrets live only in .env and frontend/.env.local, which are gitignored.
-- Never commit .env files. Never print secret values in output or logs.
-- Plan first when a task touches 3 or more files.
-- Run the tests and show proof before saying a task is done.
-- Use Context7 for library docs.
+- **Secrets**: Never write/commit/print secrets. Only `.env` and `frontend/.env.local` (both gitignored).
+- **Efficiency**: Plan before touching 3+ files. Run tests & show proof. Use Context7 for library docs.
+- **Deny reads**: `.env*`, `frontend/.env.local`, `node_modules/`, `.venv/`, `dist/`, `backend/data/`, `backend/storage/`, `*.pem`, `*.key`

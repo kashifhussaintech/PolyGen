@@ -3,7 +3,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from pydantic import BaseModel, Field
-from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID
+from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID, DATABASE_PATH, STORAGE_DIR
 from app.services.jobs import create_job, get_job, list_jobs
 from app.services.assets import list_assets, asset_location
 from app.services.orchestrator import run_generation, run_image_generation
@@ -17,16 +17,56 @@ from app.services.image_validation import (
 from app.services.storage import get_asset_path, open_cloud_asset
 import secrets
 import logging
+import os
+import sqlite3
+import time
 
 from app.core.security import get_current_user
+from app.services import auth as auth_service
 
 router = APIRouter()
+
+# Rate limiting for generation endpoints: configurable via env, default 10 per 5 minutes
+# Shared ceiling with auth.py (100) so no env value can cause ValueError
+GENERATION_RATE_LIMIT = "generation"
+GENERATION_MAX_REQUESTS_CEILING = auth_service.CONSUME_RATE_LIMIT_MAX_ATTEMPTS_CEILING
+
+def _generation_limits():
+    return (
+        max(1, min(GENERATION_MAX_REQUESTS_CEILING, int(os.getenv("POLYGEN_GENERATION_MAX_REQUESTS", "10")))),
+        max(60, min(86400, int(os.getenv("POLYGEN_GENERATION_WINDOW_SECONDS", "300"))))
+    )
+
 class JobRequest(BaseModel):
     prompt: str = Field(min_length=8, max_length=1200)
 
 @router.get("/health")
 def health():
-    return {"status": "healthy", "service": "polygen-api", "version": "0.2.0"}
+    # Check database connectivity
+    db_status = "unknown"
+    try:
+        conn = sqlite3.connect(DATABASE_PATH)
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        db_status = "connected"
+    except Exception:
+        db_status = "error"
+
+    # Check storage directory
+    storage_status = "writable" if STORAGE_DIR.exists() and os.access(STORAGE_DIR, os.W_OK) else "error"
+
+    return {
+        "status": "healthy" if db_status == "connected" and storage_status == "writable" else "degraded",
+        "service": "polygen-api",
+        "version": "0.2.0",
+        "checks": {
+            "database": db_status,
+            "storage": storage_status,
+            "generation_provider": GENERATION_PROVIDER,
+            "gpu_space_configured": bool(HF_SPACE_ID),
+            "asset_storage": "cloudflare_r2" if R2_ACCESS_KEY_ID else "local",
+        }
+    }
 
 @router.get("/providers", dependencies=[Depends(get_current_user)])
 def providers():
@@ -36,13 +76,25 @@ def providers():
             "note": "Hugging Face ZeroGPU has daily quotas; availability is not guaranteed."}
 
 @router.post("/jobs", status_code=202, dependencies=[Depends(get_current_user)])
-def submit_job(payload: JobRequest, background_tasks: BackgroundTasks):
+def submit_job(payload: JobRequest, background_tasks: BackgroundTasks, user=Depends(get_current_user)):
+    # Rate limit generation requests per user
+    max_req, window = _generation_limits()
+    try:
+        auth_service.consume_rate_limit(f"{GENERATION_RATE_LIMIT}:{user['id']}", max_req, window)
+    except PermissionError as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(window)})
     job = create_job(payload.prompt, GENERATION_PROVIDER)
     background_tasks.add_task(run_generation, job["id"], payload.prompt)
     return {**job, "message": "Generation queued. Cloud inference will start if the configured GPU Space is available."}
 
 @router.post("/jobs/image", status_code=202, dependencies=[Depends(get_current_user)])
-async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile = File(...)):
+async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile = File(...), user=Depends(get_current_user)):
+    # Rate limit generation requests per user
+    max_req, window = _generation_limits()
+    try:
+        auth_service.consume_rate_limit(f"{GENERATION_RATE_LIMIT}:{user['id']}", max_req, window)
+    except PermissionError as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(window)})
     try:
         data = await image.read(MAX_IMAGE_BYTES + 1)
     finally:

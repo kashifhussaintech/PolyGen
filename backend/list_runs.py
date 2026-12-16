@@ -1,25 +1,12 @@
 #!/usr/bin/env python
 """List all runs."""
-import pyotp
+from owner_prompt import login
 import httpx
 
 API_BASE = "http://127.0.0.1:8000/api"
-EMAIL = "test@polygen.local"
-PASSWORD = "TestPassphrase123456"
-TOTP_SEED = "56ETRKFDR4CPKXL2MVDXMTMBN472ICDB"
-
-def get_totp_code():
-    return pyotp.TOTP(TOTP_SEED).now()
-
-def login():
-    code = get_totp_code()
-    resp = httpx.post(f"{API_BASE}/auth/login",
-                      json={'email': EMAIL, 'password': PASSWORD, 'code': code},
-                      timeout=10)
-    return resp.json()['access_token']
 
 def main():
-    token = login()
+    token = login(API_BASE)
     headers = {'Authorization': f'Bearer {token}'}
 
     # Get all projects
