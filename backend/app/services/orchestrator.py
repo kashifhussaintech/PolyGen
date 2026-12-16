@@ -22,14 +22,14 @@ def _failure_message(exc: Exception, operation: str) -> str:
     return f"{operation} failed. Check the detailed backend error and Hugging Face Space logs."
 
 
-def _store_generated_asset(job_id: str, generated_path: str, original_name: str):
+def _store_generated_asset(job_id: str, generated_path: str, original_name: str, user_id: str | None = None):
     update_job(job_id, status="running", message="Validating geometry and storing the model.")
-    asset = save_generated_file(generated_path, original_name[:80])
+    asset = save_generated_file(generated_path, original_name[:80], user_id=user_id)
     save_asset(asset)
     update_job(job_id, status="succeeded", message="3D asset generated and stored.", asset_id=asset["id"])
 
 
-def run_generation(job_id: str, prompt: str):
+def run_generation(job_id: str, prompt: str, user_id: str | None = None):
     update_job(job_id, status="running", message="Waiting for Hugging Face ZeroGPU allocation and model inference.")
     try:
         if GENERATION_PROVIDER in {"huggingface_space", "shap_e", "shap-e"}:
@@ -37,14 +37,14 @@ def run_generation(job_id: str, prompt: str):
             generated_path = provider.generate(prompt)
         else:
             raise RuntimeError(f"Unsupported generation provider '{GENERATION_PROVIDER}'. Set POLYGEN_GENERATION_PROVIDER=huggingface_space.")
-        _store_generated_asset(job_id, generated_path, prompt)
+        _store_generated_asset(job_id, generated_path, prompt, user_id=user_id)
     except Exception as exc:
         import traceback
         traceback.print_exc()
         update_job(job_id, status="failed", message=_failure_message(exc, "Text-to-3D generation"), error=f"{type(exc).__name__}: {exc}")
 
 
-def run_image_generation(job_id: str, image_path: str, original_name: str):
+def run_image_generation(job_id: str, image_path: str, original_name: str, user_id: str | None = None):
     update_job(job_id, status="running", message="Waiting for Hugging Face ZeroGPU allocation and image-to-3D inference.")
     source = Path(image_path)
     try:
@@ -53,7 +53,7 @@ def run_image_generation(job_id: str, image_path: str, original_name: str):
             generated_path = provider.generate_from_image(str(source))
         else:
             raise RuntimeError(f"Unsupported generation provider '{GENERATION_PROVIDER}'. Set POLYGEN_GENERATION_PROVIDER=huggingface_space.")
-        _store_generated_asset(job_id, generated_path, original_name)
+        _store_generated_asset(job_id, generated_path, original_name, user_id=user_id)
     except Exception as exc:
         import traceback
         traceback.print_exc()

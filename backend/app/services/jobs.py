@@ -12,7 +12,7 @@ def _connect():
         provider TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
         message TEXT, asset_id TEXT, error TEXT,
         input_type TEXT NOT NULL DEFAULT 'text', image_filename TEXT,
-        image_content_type TEXT, image_size_bytes INTEGER
+        image_content_type TEXT, image_size_bytes INTEGER, user_id TEXT
     )""")
     # Upgrade databases created by the first scaffold without losing existing rows.
     cols = {row[1] for row in con.execute("PRAGMA table_info(jobs)").fetchall()}
@@ -24,11 +24,13 @@ def _connect():
         ("image_filename", "TEXT"),
         ("image_content_type", "TEXT"),
         ("image_size_bytes", "INTEGER"),
+        ("user_id", "TEXT"),
     ]:
         if name not in cols:
             con.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
     con.execute("CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(created_at DESC)")
     con.execute("CREATE INDEX IF NOT EXISTS jobs_queued ON jobs(created_at) WHERE status='queued'")
+    con.execute("CREATE INDEX IF NOT EXISTS jobs_user ON jobs(user_id, created_at DESC)")
     con.commit()
     return con
 
@@ -37,6 +39,7 @@ def create_job(
     prompt: str,
     provider: str,
     *,
+    user_id: str | None = None,
     input_type: str = "text",
     image_filename: str | None = None,
     image_content_type: str | None = None,
@@ -47,9 +50,10 @@ def create_job(
            "provider": provider, "created_at": now, "updated_at": now,
            "message": "Job accepted and waiting for a GPU worker.", "asset_id": None, "error": None,
            "input_type": input_type, "image_filename": image_filename,
-           "image_content_type": image_content_type, "image_size_bytes": image_size_bytes}
+           "image_content_type": image_content_type, "image_size_bytes": image_size_bytes,
+           "user_id": user_id}
     columns = ("id","prompt","status","provider","created_at","updated_at","message","asset_id","error",
-               "input_type","image_filename","image_content_type","image_size_bytes")
+               "input_type","image_filename","image_content_type","image_size_bytes","user_id")
     with _connect() as con:
         con.execute(f"INSERT INTO jobs ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
                     tuple(job[k] for k in columns))
@@ -68,9 +72,12 @@ def update_job(job_id: str, **fields):
     return dict(row) if row else None
 
 
-def get_job(job_id: str):
+def get_job(job_id: str, user_id: str | None = None):
     with _connect() as con:
-        row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if user_id is not None:
+            row = con.execute("SELECT * FROM jobs WHERE id=? AND user_id=?", (job_id, user_id)).fetchone()
+        else:
+            row = con.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -91,8 +98,11 @@ def _expire_stale_queued_jobs(con):
         )
 
 
-def list_jobs():
+def list_jobs(user_id: str | None = None):
     with _connect() as con:
         _expire_stale_queued_jobs(con)
-        rows = con.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 50").fetchall()
+        if user_id is not None:
+            rows = con.execute("SELECT * FROM jobs WHERE user_id=? ORDER BY created_at DESC LIMIT 50", (user_id,)).fetchall()
+        else:
+            rows = con.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 50").fetchall()
     return [dict(row) for row in rows]

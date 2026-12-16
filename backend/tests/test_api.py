@@ -24,7 +24,7 @@ def test_job_validation(owner_headers):
 def test_job_creation_and_polling(monkeypatch, owner_headers):
     import app.api.routes as routes
 
-    def fake_run_generation(job_id, prompt):
+    def fake_run_generation(job_id, prompt, user_id=None):
         return None
 
     monkeypatch.setattr(routes, "run_generation", fake_run_generation)

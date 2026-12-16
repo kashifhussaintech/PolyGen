@@ -83,8 +83,8 @@ def submit_job(payload: JobRequest, background_tasks: BackgroundTasks, user=Depe
         auth_service.consume_rate_limit(f"{GENERATION_RATE_LIMIT}:{user['id']}", max_req, window)
     except PermissionError as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(window)})
-    job = create_job(payload.prompt, GENERATION_PROVIDER)
-    background_tasks.add_task(run_generation, job["id"], payload.prompt)
+    job = create_job(payload.prompt, GENERATION_PROVIDER, user_id=user["id"])
+    background_tasks.add_task(run_generation, job["id"], payload.prompt, user["id"])
     return {**job, "message": "Generation queued. Cloud inference will start if the configured GPU Space is available."}
 
 @router.post("/jobs/image", status_code=202, dependencies=[Depends(get_current_user)])
@@ -112,12 +112,13 @@ async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile 
         job = create_job(
             f"Image: {original_name}",
             GENERATION_PROVIDER,
+            user_id=user["id"],
             input_type="image",
             image_filename=original_name,
             image_content_type=content_type,
             image_size_bytes=len(data),
         )
-        background_tasks.add_task(run_image_generation, job["id"], str(temp_path), original_name)
+        background_tasks.add_task(run_image_generation, job["id"], str(temp_path), original_name, user["id"])
         temp_path = None
         return {**job, "message": "Image accepted. Image-to-3D generation will start if the configured GPU Space is available."}
     finally:
@@ -125,22 +126,22 @@ async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile 
             temp_path.unlink(missing_ok=True)
 
 @router.get("/jobs", dependencies=[Depends(get_current_user)])
-def get_jobs():
-    return {"items": list_jobs()}
+def get_jobs(user=Depends(get_current_user)):
+    return {"items": list_jobs(user_id=user["id"])}
 
 @router.get("/jobs/{job_id}", dependencies=[Depends(get_current_user)])
-def get_job_status(job_id: str):
-    job = get_job(job_id)
+def get_job_status(job_id: str, user=Depends(get_current_user)):
+    job = get_job(job_id, user_id=user["id"])
     if not job: raise HTTPException(status_code=404, detail="Job not found")
     return job
 
 @router.get("/assets", dependencies=[Depends(get_current_user)])
-def get_assets():
-    return {"items": list_assets()}
+def get_assets(user=Depends(get_current_user)):
+    return {"items": list_assets(user_id=user["id"])}
 
 @router.get("/assets/{asset_id}/download", dependencies=[Depends(get_current_user)])
-def download_asset(asset_id: str):
-    asset = asset_location(asset_id)
+def download_asset(asset_id: str, user=Depends(get_current_user)):
+    asset = asset_location(asset_id, user_id=user["id"])
     if not asset: raise HTTPException(status_code=404, detail="Asset not found")
     if asset.get("storage") == "cloudflare_r2":
         try:

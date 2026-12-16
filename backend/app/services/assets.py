@@ -15,7 +15,8 @@ def _ensure_assets_table(con):
             created_at TEXT,
             size_bytes INTEGER,
             storage TEXT,
-            object_key TEXT
+            object_key TEXT,
+            user_id TEXT
         )
     """)
 
@@ -30,13 +31,23 @@ def _ensure_assets_table(con):
     if "quality_report" not in columns:
         con.execute("ALTER TABLE assets ADD COLUMN quality_report TEXT")
 
+    if "user_id" not in columns:
+        con.execute("ALTER TABLE assets ADD COLUMN user_id TEXT")
 
-def list_assets():
+    con.execute("CREATE INDEX IF NOT EXISTS assets_user ON assets(user_id, created_at DESC)")
+
+
+def list_assets(user_id: str | None = None):
     with connect_database(DATABASE_PATH) as con:
         _ensure_assets_table(con)
-        rows = con.execute(
-            "SELECT * FROM assets ORDER BY created_at DESC LIMIT 100"
-        ).fetchall()
+        if user_id is not None:
+            rows = con.execute(
+                "SELECT * FROM assets WHERE user_id=? ORDER BY created_at DESC LIMIT 100", (user_id,)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM assets ORDER BY created_at DESC LIMIT 100"
+            ).fetchall()
 
     assets = []
     for row in rows:
@@ -76,8 +87,8 @@ def save_asset(asset: dict):
             INSERT INTO assets (
                 id, name, filename, format, created_at,
                 size_bytes, storage, object_key, mesh_validation,
-                quality_report
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                quality_report, user_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 asset["id"],
@@ -90,12 +101,17 @@ def save_asset(asset: dict):
                 asset.get("object_key"),
                 json.dumps(validation) if validation is not None else None,
                 json.dumps(quality_report) if quality_report is not None else None,
+                asset.get("user_id"),
             ),
         )
 
-def asset_location(asset_id: str) -> dict | None:
+
+def asset_location(asset_id: str, user_id: str | None = None) -> dict | None:
     """A download needs only the storage locator, even for older assets."""
     with connect_database(DATABASE_PATH) as con:
         _ensure_assets_table(con)
-        row = con.execute("SELECT filename,storage,object_key FROM assets WHERE id=?", (asset_id,)).fetchone()
+        if user_id is not None:
+            row = con.execute("SELECT filename,storage,object_key FROM assets WHERE id=? AND user_id=?", (asset_id, user_id)).fetchone()
+        else:
+            row = con.execute("SELECT filename,storage,object_key FROM assets WHERE id=?", (asset_id,)).fetchone()
     return dict(row) if row else None

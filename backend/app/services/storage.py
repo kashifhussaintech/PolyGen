@@ -5,7 +5,7 @@ from app.core.config import STORAGE_DIR, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
 from app.services.mesh_validation import load_validated_meshes
 from app.services.asset_quality import analyze_asset_quality
 
-def save_generated_file(source_path: str, original_name: str) -> dict:
+def save_generated_file(source_path: str, original_name: str, user_id: str | None = None) -> dict:
     source = Path(source_path)
     if not source.is_file():
         raise FileNotFoundError("GPU provider returned a missing asset file")
@@ -32,7 +32,7 @@ def save_generated_file(source_path: str, original_name: str) -> dict:
     result = {"id": asset_id, "name": Path(original_name).stem[:80] or "Generated asset",
               "filename": safe_name, "format": suffix[1:].upper(),
               "size_bytes": destination.stat().st_size, "storage": "local", "object_key": None,
-              "mesh_validation": mesh_validation, "quality_report": quality_report}
+              "mesh_validation": mesh_validation, "quality_report": quality_report, "user_id": user_id}
     if R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY and R2_ENDPOINT:
         try:
             import boto3

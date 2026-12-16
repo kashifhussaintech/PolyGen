@@ -78,7 +78,7 @@ def test_upload_filename_is_sanitized():
 def test_submit_image_job_creates_image_job(isolated_jobs_db, monkeypatch):
     captured = []
 
-    def fake_run_image_generation(job_id, image_path, original_name):
+    def fake_run_image_generation(job_id, image_path, original_name, user_id=None):
         captured.append((job_id, Path(image_path), original_name))
         Path(image_path).unlink(missing_ok=True)
 
