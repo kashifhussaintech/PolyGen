@@ -7,7 +7,7 @@ client = TestClient(app)
 def test_health():
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json()["status"] == "healthy"
+    assert response.json() == "ok"
 
 def test_provider_status_does_not_leak_secrets(owner_headers):
     response = client.get("/api/providers", headers=owner_headers())

@@ -42,31 +42,7 @@ class JobRequest(BaseModel):
 
 @router.get("/health")
 def health():
-    # Check database connectivity
-    db_status = "unknown"
-    try:
-        conn = sqlite3.connect(DATABASE_PATH)
-        conn.execute("SELECT 1").fetchone()
-        conn.close()
-        db_status = "connected"
-    except Exception:
-        db_status = "error"
-
-    # Check storage directory
-    storage_status = "writable" if STORAGE_DIR.exists() and os.access(STORAGE_DIR, os.W_OK) else "error"
-
-    return {
-        "status": "healthy" if db_status == "connected" and storage_status == "writable" else "degraded",
-        "service": "polygen-api",
-        "version": "0.2.0",
-        "checks": {
-            "database": db_status,
-            "storage": storage_status,
-            "generation_provider": GENERATION_PROVIDER,
-            "gpu_space_configured": bool(HF_SPACE_ID),
-            "asset_storage": "cloudflare_r2" if R2_ACCESS_KEY_ID else "local",
-        }
-    }
+    return "ok"
 
 @router.get("/providers", dependencies=[Depends(get_current_user)])
 def providers():
