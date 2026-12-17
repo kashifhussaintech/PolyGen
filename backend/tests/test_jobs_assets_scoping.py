@@ -1,89 +1,73 @@
-"""Tests for job and asset user-scoping - users must only see their own data.
-These tests verify the service layer behavior directly."""
+"""Exercise owner-scoped reads against a shared, temporary SQLite database."""
 import pytest
-from app.services import auth, jobs, assets
+
 from app.core.sqlite import connect_database
+from app.services import assets, jobs
 
 
 @pytest.fixture
 def shared_db(tmp_path, monkeypatch):
-    """Create a shared database with two users."""
     db = tmp_path / "shared.db"
-    monkeypatch.setattr(auth, "DATABASE_PATH", db)
     monkeypatch.setattr(jobs, "DATABASE_PATH", db)
     monkeypatch.setattr(assets, "DATABASE_PATH", db)
-    monkeypatch.setattr(auth, "AUTH_JWT_SECRET", "test-secret-for-polygen-auth-" + "x" * 32)
+    return db
 
-    # Create two users
-    tokens_a = auth.register_user("usera@example.test", "UserA-password-123!", "User A")
-    tokens_b = auth.register_user("userb@example.test", "UserB-password-123!", "User B")
 
-    return {
-        "db": db,
-        "user_a_id": tokens_a["user"]["id"],
-        "user_b_id": tokens_b["user"]["id"],
+@pytest.mark.parametrize("input_type", ["text", "image"])
+def test_job_list_and_lookup_are_owner_scoped(shared_db, input_type):
+    records = {
+        owner: jobs.create_job("Private job", "huggingface_space", user_id=owner, input_type=input_type)
+        for owner in ("alice", "bob", None)
     }
+    for owner, other in (("alice", "bob"), ("bob", "alice")):
+        own_id = records[owner]["id"]
+        assert [row["id"] for row in jobs.list_jobs(user_id=owner)] == [own_id]
+        assert jobs.get_job(own_id, user_id=owner)["input_type"] == input_type
+        assert jobs.get_job(records[other]["id"], user_id=owner) is None
+        assert jobs.get_job(records[None]["id"], user_id=owner) is None
 
 
-def test_jobs_currently_not_scoped_to_user(shared_db):
-    """CURRENT BUG: Jobs are not scoped to user - User B sees User A's jobs."""
-    user_a_id = shared_db["user_a_id"]
-    user_b_id = shared_db["user_b_id"]
+@pytest.mark.parametrize("storage", ["local", "cloudflare_r2"])
+def test_asset_list_and_download_location_are_owner_scoped(shared_db, storage):
+    for asset_id, owner in (("first", "alice"), ("second", "bob"), ("legacy", None)):
+        assets.save_asset({
+            "id": asset_id,
+            "name": "Model",
+            "filename": f"{asset_id}.glb",
+            "format": "glb",
+            "size_bytes": 1024,
+            "storage": storage,
+            "object_key": f"models/{asset_id}.glb" if storage == "cloudflare_r2" else None,
+            "user_id": owner,
+        })
 
-    # User A creates a job
-    job = jobs.create_job("User A's private prompt", "huggingface_space")
-
-    # User B lists jobs - currently sees User A's job (BUG)
-    all_jobs = jobs.list_jobs()
-    job_ids = [j["id"] for j in all_jobs]
-    assert job["id"] in job_ids, "BUG CONFIRMED: User B can see User A's job"
-
-    # User B gets User A's job by ID - currently succeeds (BUG)
-    fetched = jobs.get_job(job["id"])
-    assert fetched is not None, "BUG CONFIRMED: User B can fetch User A's job by ID"
-
-
-def test_assets_currently_not_scoped_to_user(shared_db):
-    """CURRENT BUG: Assets are not scoped to user - User B sees User A's assets."""
-    user_a_id = shared_db["user_a_id"]
-    user_b_id = shared_db["user_b_id"]
-
-    # User A creates an asset
-    asset = {
-        "id": "test-asset-a",
-        "name": "User A's Asset",
-        "filename": "asset_a.glb",
-        "format": "glb",
-        "size_bytes": 1024,
-        "storage": "local",
-        "object_key": None,
-        "mesh_validation": None,
-        "quality_report": None,
-    }
-    assets.save_asset(asset)
-
-    # User B lists assets - currently sees User A's asset (BUG)
-    all_assets = assets.list_assets()
-    asset_ids = [a["id"] for a in all_assets]
-    assert "test-asset-a" in asset_ids, "BUG CONFIRMED: User B can see User A's asset"
-
-    # User B gets User A's asset location - currently succeeds (BUG)
-    location = assets.asset_location("test-asset-a")
-    assert location is not None, "BUG CONFIRMED: User B can fetch User A's asset location"
+    for owner, own_id, other_id in (("alice", "first", "second"), ("bob", "second", "first")):
+        assert [row["id"] for row in assets.list_assets(user_id=owner)] == [own_id]
+        assert assets.asset_location(own_id, user_id=owner) == {
+            "filename": f"{own_id}.glb",
+            "storage": storage,
+            "object_key": f"models/{own_id}.glb" if storage == "cloudflare_r2" else None,
+        }
+        assert assets.asset_location(other_id, user_id=owner) is None
+        assert assets.asset_location("legacy", user_id=owner) is None
 
 
-# After the fix, these tests should pass:
-def test_jobs_scoped_to_user_after_fix(shared_db):
-    """EXPECTED BEHAVIOR AFTER FIX: Jobs are scoped to user."""
-    # This will be implemented after adding user_id column and filtering
-    pass
+def test_schema_upgrade_preserves_legacy_rows_without_assigning_an_owner(shared_db):
+    with connect_database(shared_db) as db:
+        db.executescript("""
+            CREATE TABLE jobs (id TEXT PRIMARY KEY, prompt TEXT, status TEXT,
+                               provider TEXT, created_at TEXT, message TEXT);
+            INSERT INTO jobs (id, status) VALUES ('old-job', 'succeeded');
+            CREATE TABLE assets (id TEXT PRIMARY KEY, name TEXT, filename TEXT,
+                                 format TEXT, created_at TEXT, size_bytes INTEGER,
+                                 storage TEXT, object_key TEXT);
+            INSERT INTO assets (id, filename) VALUES ('old-asset', 'old.glb');
+        """)
 
-
-def test_assets_scoped_to_user_after_fix(shared_db):
-    """EXPECTED BEHAVIOR AFTER FIX: Assets are scoped to user."""
-    # This will be implemented after adding user_id column and filtering
-    pass
-
-
-if __name__ == "__main__":
-    pytest.main([__file__, "-v"])
+    assert jobs.list_jobs(user_id="alice") == []
+    assert assets.list_assets(user_id="alice") == []
+    assert jobs.get_job("old-job", user_id="alice") is None
+    assert assets.asset_location("old-asset", user_id="alice") is None
+    with connect_database(shared_db) as db:
+        assert db.execute("SELECT user_id FROM jobs WHERE id='old-job'").fetchone()[0] is None
+        assert db.execute("SELECT user_id FROM assets WHERE id='old-asset'").fetchone()[0] is None
