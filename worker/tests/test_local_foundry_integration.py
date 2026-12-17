@@ -62,4 +62,16 @@ def test_local_training_and_verified_artifact(tmp_path, monkeypatch):
     tree = json.loads(data)
     assert tree["format"] == "polygen.tree.v1"
     assert tree["features"] == ["width", "height"]
+    from app.services import foundry_serving as serving
+    monkeypatch.setattr(serving, "DATABASE_PATH", tmp_path / "foundry.db")
+    version = foundry.create_model_version(
+        model["id"], artifact_id=artifact["id"], artifact_uri=artifact["uri"],
+        source_run_id=run["id"], metrics=metrics,
+    )
+    assert serving.deploy(model["id"], version, "test-owner") == tree["features"]
+    saved = serving.deployed(model["id"], version["id"])
+    assert serving.predict(saved, {"width": 10, "height": 2}) == 0
+    assert serving.predict(saved, {"width": 90, "height": 2}) == 1
+    serving.withdraw(model["id"], version["id"], "test-owner")
+    assert serving.deployed(model["id"], version["id"]) is None
     print("Synthetic classification:", metrics, "verified bytes:", len(data))
