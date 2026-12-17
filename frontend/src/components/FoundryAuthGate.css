@@ -1,35 +1,96 @@
-.foundry-auth-loading{padding:30px;color:#b9bfd0;font:12px 'DM Sans'}
+@import '../polygen-design.css';
+
+.foundry-auth-loading {
+  padding: 30px;
+  color: var(--text-muted);
+  font: 14px var(--font-sans);
+}
+
 .foundry-auth-stage {
   display: grid;
   place-items: center;
-  min-height: 70vh;
-  padding: clamp(20px, 5vw, 72px) 16px;
-  background: radial-gradient(ellipse at 58% 42%, #55438e38, transparent 65%),
-              radial-gradient(ellipse at 30% 62%, #263b6138, transparent 58%);
+  min-height: 100dvh;
+  padding: clamp(24px, 6vh, 80px) 16px;
+  background:
+    radial-gradient(ellipse 60% 400px at 85% 10%, #790b1322, transparent),
+    radial-gradient(ellipse 50% 300px at 15% 90%, #5a080e1a, transparent),
+    var(--bg-base);
 }
 
 .foundry-auth-card {
-  width: min(100%, 420px);
+  width: min(100%, 440px);
   min-width: 0;
-  padding: clamp(20px, 4vw, 40px);
-  border: 1px solid #49425d;
-  border-radius: 18px;
-  background: linear-gradient(145deg, #292438cc, #111624ed 65%);
-  color: #eef0f9;
-  font: 14px/1.5 'DM Sans', sans-serif;
+  padding: clamp(24px, 5vw, 44px);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(150deg, var(--bg-surface), var(--bg-surface-elevated) 65%);
+  color: var(--text-primary);
+  font: 15px/1.55 var(--font-sans);
+  box-shadow: var(--shadow-lg), var(--shadow-glow-burgundy);
 }
 
-.foundry-auth-eyebrow {
-  margin: 0 0 10px;
-  color: #c1b4ff;
-  font: 600 10px/1.4 'DM Mono', monospace;
-  letter-spacing: .12em;
+.foundry-auth-mark {
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-md);
+  background: var(--color-burgundy);
+  color: var(--color-ivory);
+  box-shadow: var(--shadow-glow-burgundy);
+}
+
+.foundry-auth-mark svg {
+  width: 28px;
+  height: 28px;
 }
 
 .foundry-auth-card h2 {
+  margin: 0 0 8px;
+  font: 600 clamp(26px, 3.5vw, 34px)/1.15 var(--font-display);
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.foundry-auth-description {
   margin: 0 0 24px;
-  font: 600 clamp(24px, 3vw, 32px)/1.15 'Space Grotesk', sans-serif;
-  letter-spacing: -.035em;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.server-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.server-choice button {
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--color-ivory);
+  font: 600 12px var(--font-sans);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.server-choice button:hover:not(:disabled) {
+  border-color: var(--color-burgundy);
+  background: var(--color-burgundy);
 }
 
 .foundry-auth-card form,
@@ -38,66 +99,234 @@
   gap: 6px;
 }
 
-.foundry-auth-card form { gap: 14px; }
-.foundry-auth-card label { color: #d9dbea; font-weight: 600; }
+.foundry-auth-card form {
+  gap: 16px;
+}
+
+.foundry-auth-card label {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 13px;
+}
 
 .foundry-auth-card input {
   width: 100%;
   min-width: 0;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid #585a73;
-  border-radius: 8px;
-  background: #0d1220;
-  color: #f6f4ff;
-  font: 400 16px 'DM Sans', sans-serif;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: 16px var(--font-sans);
+  transition: all var(--transition-fast);
 }
 
-.foundry-auth-card :focus-visible,
+.foundry-auth-card input::placeholder {
+  color: var(--text-placeholder);
+}
+
+.foundry-auth-card input:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.foundry-auth-card input:focus,
 .foundry-auth-toolbar button:focus-visible {
-  outline: 3px solid #beaaff;
-  outline-offset: 3px;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px #d4a57422;
+  outline: none;
 }
 
 .foundry-auth-card small,
-.foundry-auth-switch { color: #bac0d4; }
-
-.foundry-auth-card button { cursor: pointer; font: inherit; }
-.foundry-auth-card button:disabled { opacity: .65; cursor: wait; }
-
-.foundry-auth-card form > button {
-  min-height: 44px;
-  border: 1px solid #998bea;
-  border-radius: 8px;
-  background: #6952bd;
-  color: white;
-  font-weight: 700;
+.foundry-auth-switch {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
-.foundry-auth-card form > button:hover:enabled { background: #755ecc; }
+.foundry-auth-card button {
+  cursor: pointer;
+  font: inherit;
+}
+
+.foundry-auth-card button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.foundry-auth-card form > button {
+  min-height: 48px;
+  border: 1px solid var(--color-burgundy);
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--color-burgundy), var(--color-burgundy-light));
+  color: var(--color-ivory);
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: var(--shadow-sm), var(--shadow-glow-burgundy);
+  transition: all var(--transition-fast);
+}
+
+.foundry-auth-card form > button:hover:enabled {
+  background: linear-gradient(135deg, var(--color-burgundy-light), var(--color-burgundy-lighter));
+  box-shadow: var(--shadow-md), var(--shadow-glow-burgundy);
+  transform: translateY(-1px);
+}
+
+.foundry-auth-card form > button:active:enabled {
+  transform: scale(0.98);
+}
 
 .foundry-auth-error {
-  padding: 10px 12px;
-  border-left: 3px solid #f396aa;
-  background: #311e2a;
-  color: #ffd1dc;
+  padding: 12px 14px;
+  border-left: 3px solid var(--error);
+  background: var(--error-bg);
+  color: var(--error);
+  border-radius: var(--radius-sm);
   overflow-wrap: anywhere;
 }
 
-.foundry-auth-switch { margin: 20px 0 0; text-align: center; }
+.foundry-auth-switch {
+  margin: 20px 0 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 .foundry-auth-switch button {
-  margin-left: 6px;
+  margin-left: 8px;
   padding: 4px 0;
   border: 0;
   background: transparent;
-  color: #d1c4ff;
+  color: var(--color-ivory);
   text-decoration: underline;
   text-underline-offset: 3px;
+  font-weight: 600;
 }
 
-.foundry-auth-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:8px 0 15px}
-.foundry-auth-toolbar>div{display:grid;gap:2px;text-align:right}
-.foundry-auth-toolbar strong{color:#e1e4ef;font:600 10px 'DM Sans'}
-.foundry-auth-toolbar span{color:#77829a;font:9px 'DM Sans'}
-.foundry-auth-toolbar button{padding:7px 10px;border:1px solid #343c52;border-radius:6px;background:#151b29;color:#c7cde0;font:600 9px 'DM Sans';cursor:pointer}
-.foundry-auth-toolbar button:disabled{opacity:.5;cursor:wait}
+.foundry-auth-switch button:hover {
+  color: var(--text-primary);
+}
+
+.foundry-auth-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 4% 18px;
+  flex-wrap: wrap;
+}
+
+.foundry-auth-toolbar > div {
+  display: grid;
+  gap: 3px;
+  text-align: right;
+}
+
+.foundry-auth-toolbar strong {
+  color: var(--text-primary);
+  font: 600 12px var(--font-sans);
+}
+
+.foundry-auth-toolbar span {
+  color: var(--text-muted);
+  font: 11px var(--font-sans);
+}
+
+.foundry-auth-toolbar button {
+  padding: 8px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font: 600 11px var(--font-sans);
+  cursor: pointer;
+  min-height: 40px;
+  transition: all var(--transition-fast);
+}
+
+.foundry-auth-toolbar button:hover:not(:disabled) {
+  border-color: var(--color-burgundy);
+  background: var(--color-burgundy);
+  color: var(--color-ivory);
+}
+
+.foundry-auth-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.foundry-auth-card footer {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+  font: 11px var(--font-mono);
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.foundry-auth-card footer a {
+  color: inherit;
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.foundry-auth-card footer a:hover {
+  color: var(--color-ivory);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Shell (signed-in) state */
+.foundry-auth-shell {
+  width: 100%;
+}
+
+.foundry-auth-toolbar {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 16px;
+  margin-bottom: 24px;
+}
+
+.foundry-auth-toolbar > div {
+  text-align: left;
+}
+
+.foundry-auth-toolbar strong {
+  font-size: 13px;
+}
+
+.foundry-auth-toolbar span {
+  font-size: 11px;
+}
+
+/* Mobile adjustments */
+@media (max-width: 480px) {
+  .foundry-auth-card {
+    padding: 20px;
+  }
+
+  .foundry-auth-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .foundry-auth-toolbar > div {
+    text-align: left;
+  }
+
+  .foundry-auth-toolbar button {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .foundry-auth-card form > button,
+  .foundry-auth-toolbar button,
+  .server-choice button {
+    transition: none !important;
+  }
+}
