@@ -221,29 +221,22 @@ def test_request_size_limit_middleware(load_test_env):
     assert resp.json()["detail"] == "Request body too large"
 
 
-def test_request_timeout_middleware(load_test_env, monkeypatch):
-    """Middleware returns 504 for slow requests (exempt paths excluded)."""
-    # Lower timeout for test
+def test_request_timeout_middleware(monkeypatch):
+    """Exercise the real middleware without depending on health check internals."""
+    from fastapi import FastAPI
+    from app.main import RequestTimeoutMiddleware
+
     monkeypatch.setattr("app.main.REQUEST_TIMEOUT_SECONDS", 0.05)
-    client = load_test_env["client"]
-    headers = load_test_env["headers"]
+    test_app = FastAPI()
+    test_app.add_middleware(RequestTimeoutMiddleware)
 
-    # Use a route that is not timeout-exempt and add a delay
-    # We need a synchronous endpoint - test the /health endpoint with a patched db
-    import app.main as main_module
-    import sqlite3
+    @test_app.get("/slow")
+    async def slow_response():
+        await asyncio.sleep(0.2)
+        return {"done": True}
 
-    # Monkeypatch sqlite3.connect to sleep
-    original_connect = sqlite3.connect
-
-    def slow_connect(*args, **kwargs):
-        import time
-        time.sleep(0.2)
-        return original_connect(*args, **kwargs)
-
-    monkeypatch.setattr(sqlite3, "connect", slow_connect)
-
-    resp = client.get("/api/health")
+    with TestClient(test_app) as client:
+        resp = client.get("/slow")
     assert resp.status_code == 504
     assert resp.json()["detail"] == "Request timeout"
 
