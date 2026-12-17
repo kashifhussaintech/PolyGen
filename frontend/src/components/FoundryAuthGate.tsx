@@ -44,9 +44,13 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
       })
       const responseBody = await response.json().catch(() => ({}))
       if (!response.ok) {
-        const fallback = response.status === 429
-          ? 'Too many attempts. Wait a moment and try again.'
-          : response.status === 422 ? 'Check your email and the required fields.'
+        if (response.status === 429) {
+          throw new Error('Too many sign-in attempts. Wait 15 minutes before trying again.')
+        }
+        if (response.status === 401) {
+          throw new Error('Check your owner email and password. Wait for the next PolyGen code. Codes used during recovery cannot be reused. If this continues, check that your phone and computer clocks agree.')
+        }
+        const fallback = response.status === 422 ? 'Check your email and the required fields.'
           : 'Could not authenticate. Please try again.'
         throw new Error(typeof responseBody?.detail === 'string' ? responseBody.detail : fallback)
       }
@@ -54,6 +58,7 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
       saveSession(tokens)
       setUser(tokens.user)
     } catch (cause) {
+      setCode('')
       setError(cause instanceof TypeError ? 'Cannot reach PolyGen. Check your connection and try again.' : cause instanceof Error ? cause.message : 'Could not connect to the PolyGen API')
     } finally {
       setBusy(false)
