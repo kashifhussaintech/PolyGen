@@ -91,37 +91,39 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
   }
 
   return (
-    <section className="foundry-auth-card" aria-labelledby="foundry-auth-title">
-      <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Cuboid aria-hidden="true" /></a>
-      <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
-      <h2 id="foundry-auth-title">Sign in to your workspace</h2>
-      {usbStudio && <p className="server-choice">USB · Keep your PC connected and the Studio server running.</p>}
-      {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
-        <button type="button" disabled={busy} onClick={() => {
-          clearSession()
-          localStorage.removeItem(SERVER_KEY)
-          location.reload()
-        }}>Change server</button></p>}
-      <p className="foundry-auth-description">
-        Manage projects, datasets and training runs in one place.
-      </p>
-      {error && <div className="foundry-auth-error" role="alert">{error}</div>}
-      <form onSubmit={submit} aria-busy={busy} onInput={() => setError('')}>
-        <label>
-          <span>Email</span>
-          <input type="email" name="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" minLength={5} maxLength={320} required />
-        </label>
-        <label>
-          <span>Password</span>
-          <input type="password" name="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" minLength={1} maxLength={256} required />
-        </label>
-        <label>
-          <span>Authenticator code</span>
-          <input type="text" name="code" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="6-digit code" required />
-        </label>
-        <button type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
-      </form>
-      <footer className="footer"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms</a></footer>
-    </section>
+    <main className="foundry-auth-stage">
+      <section className="foundry-auth-card" aria-labelledby="foundry-auth-title">
+        <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Cuboid aria-hidden="true" /></a>
+        <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
+        <h2 id="foundry-auth-title">Sign in to your workspace</h2>
+        {usbStudio && <p className="server-choice">USB · Keep your PC connected and the Studio server running.</p>}
+        {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
+          <button type="button" disabled={busy} onClick={() => {
+            clearSession()
+            localStorage.removeItem(SERVER_KEY)
+            location.reload()
+          }}>Change server</button></p>}
+        <p className="foundry-auth-description">
+          Use your PolyGen owner email and password. Open your authenticator app for a fresh six-digit PolyGen code.
+        </p>
+        {error && <div className="foundry-auth-error" role="alert">{error}</div>}
+        <form onSubmit={submit} aria-busy={busy} onInput={() => setError('')}>
+          <label>
+            <span>Email</span>
+            <input type="email" name="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="username" minLength={5} maxLength={320} required />
+          </label>
+          <label>
+            <span>Password</span>
+            <input type="password" name="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" minLength={1} maxLength={256} required />
+          </label>
+          <label>
+            <span>Authenticator code</span>
+            <input type="text" name="code" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="6-digit code" required />
+          </label>
+          <button type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
+        </form>
+        <footer className="footer"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms</a></footer>
+      </section>
+    </main>
   )
 }
