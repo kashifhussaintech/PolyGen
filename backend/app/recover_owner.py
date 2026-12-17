@@ -55,7 +55,17 @@ def scan(seed):
         for x, dark in enumerate(row):
             if dark:
                 canvas.create_rectangle(x*8, y*8, x*8+8, y*8+8, fill="black", width=0)
-    window.mainloop()
+    tk.Button(window, text="I scanned the QR code — continue", command=window.destroy).pack(pady=8)
+    window.lift()
+    window.attributes("-topmost", True)
+    window.after(1500, lambda: window.attributes("-topmost", False))
+    try:
+        window.mainloop()
+    finally:
+        try:
+            window.destroy()
+        except tk.TclError:
+            pass  # Already closed by the user.
 
 
 def main():
@@ -73,8 +83,13 @@ def main():
     if password != getpass.getpass("Repeat new password: "):
         raise SystemExit("Passwords differ. No changes made.")
     seed = pyotp.random_base32()
-    scan(seed)
-    code = getpass.getpass("Code from the new authenticator entry: ")
+    print("Scan the PolyGen QR code in your authenticator app, then close the QR window.")
+    print("If the window is hidden, use Alt+Tab to find it. Return here to enter the code.")
+    try:
+        scan(seed)
+        code = getpass.getpass("Code from the new authenticator entry: ")
+    except KeyboardInterrupt:
+        raise SystemExit("Recovery cancelled. No changes saved. Restart and scan the new QR code.") from None
     try:
         replace_factors(row["id"], password, seed, code)
     except ValueError as exc:
