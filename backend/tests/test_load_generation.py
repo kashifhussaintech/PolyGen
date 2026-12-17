@@ -73,13 +73,16 @@ def load_test_env(tmp_path, monkeypatch):
 
     # Enroll owner and get auth token (studio audience for API access)
     import pyotp
-    seed = pyotp.random_base32()
-    owner.enroll(EMAIL, PASSWORD, seed, pyotp.TOTP(seed).now())
-    with auth._connection() as db:
-        db.execute("UPDATE pg_owner SET last_step=-1")
-
-    login = owner.Credentials(email=EMAIL, password=PASSWORD, code=pyotp.TOTP(seed).now())
     from types import SimpleNamespace
+
+    # Use separate enrollment and login intervals, even at a wall-clock boundary.
+    tick = 1_800_000_000
+    monkeypatch.setattr(owner, "time", SimpleNamespace(time=lambda: tick))
+    seed = pyotp.random_base32()
+    totp = pyotp.TOTP(seed)
+    owner.enroll(EMAIL, PASSWORD, seed, totp.at(tick))
+    tick += 30
+    login = owner.Credentials(email=EMAIL, password=PASSWORD, code=totp.at(tick))
     token, _ = owner.login(login, SimpleNamespace(client=SimpleNamespace(host="127.0.0.1")), "studio")
 
     headers = {"Authorization": f"Bearer {token}"}
