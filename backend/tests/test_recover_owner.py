@@ -46,3 +46,18 @@ def test_local_recovery(tmp_path, monkeypatch):
     assert owner.resolve(current, "studio")["id"] == uid
     owner.revoke(current)
     assert owner.resolve(current, "studio") is None
+
+
+@pytest.mark.parametrize("length", [19, 257])
+def test_invalid_password_stops_before_qr(tmp_path, monkeypatch, length):
+    monkeypatch.setattr(auth, "DATABASE_PATH", tmp_path / "owner.db")
+    auth.DATABASE_PATH.touch()
+    monkeypatch.setattr(recover_owner, "disabled_owner", lambda db: {"id": "test"})
+    monkeypatch.setattr(recover_owner, "sys", SimpleNamespace(
+        stdin=SimpleNamespace(isatty=lambda: True), stdout=SimpleNamespace(isatty=lambda: True)))
+    monkeypatch.setattr("builtins.input", lambda prompt: "ROTATE")
+    answers = iter(["x" * length])
+    monkeypatch.setattr(recover_owner.getpass, "getpass", lambda prompt: next(answers))
+    monkeypatch.setattr(recover_owner, "scan", lambda seed: pytest.fail("Unexpected QR"))
+    with pytest.raises(SystemExit, match="No changes made"):
+        recover_owner.main()

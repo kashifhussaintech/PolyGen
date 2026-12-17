@@ -91,3 +91,18 @@ def test_sandbox(client, monkeypatch):
             headers={"Stripe-Signature":f"t={stamp},v1={signature}"}).status_code == 200
     with site.database() as db:
         assert db.execute("SELECT status FROM site_test_orders").fetchone()[0] == "test_paid"
+
+
+def test_browser_origin_and_login_style(client, monkeypatch):
+    import base64
+    monkeypatch.setenv("SITE_ORIGIN", "https://testserver")
+    page = client.get("/owner/login")
+    style = page.text.split("<style>", 1)[1].split("</style>", 1)[0]
+    digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
+    policy = page.headers["content-security-policy"]
+    assert f"'sha256-{digest}'" in policy
+    assert "'unsafe-inline'" not in policy
+    for origin in ("null", "https://other.example", "http://testserver"):
+        assert client.post("/owner/logout", headers={"Origin": origin}).status_code == 403
+    assert client.post("/owner/logout", headers={"Origin": "https://testserver"},
+                       follow_redirects=False).status_code == 303

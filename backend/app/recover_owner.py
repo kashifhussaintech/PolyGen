@@ -20,9 +20,13 @@ def disabled_owner(db):
     return row
 
 
-def replace_factors(uid, password, seed, code):
+def validate_password(password):
     if not 20 <= len(password) <= 256 or not password.strip():
         raise ValueError("Use a new 20–256 character password.")
+
+
+def replace_factors(uid, password, seed, code):
+    validate_password(password)
     password_hash = auth._password_hash(password)
     with auth._connection() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -80,6 +84,10 @@ def main():
     if input("Type ROTATE to recover this disabled owner: ") != "ROTATE":
         return
     password = getpass.getpass("New unique password (20–256 characters): ")
+    try:
+        validate_password(password)
+    except ValueError as exc:
+        raise SystemExit(f"{exc} No changes made. Restart recovery.") from None
     if password != getpass.getpass("Repeat new password: "):
         raise SystemExit("Passwords differ. No changes made.")
     seed = pyotp.random_base32()

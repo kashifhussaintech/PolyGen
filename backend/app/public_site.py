@@ -1,4 +1,6 @@
 """Private website. Only login, minimal liveness and signed Stripe events bypass the cookie."""
+import base64
+import hashlib
 import os
 from pathlib import Path
 
@@ -30,6 +32,27 @@ background:#18192e;font:inherit}button{background:#79ecd1;color:#0c0d18;font-wei
 pattern="[0-9]{6}" required></label><button>Sign in</button></form></html>"""
 
 
+def _style_hash():
+    css = LOGIN.split("<style>", 1)[1].split("</style>", 1)[0]
+    return base64.b64encode(hashlib.sha256(css.encode()).digest()).decode("ascii")
+
+
+LOGIN_STYLE_HASH = _style_hash()
+
+
+def _foreign_request(request: Request) -> bool:
+    # Browser form posts may carry Origin without Fetch Metadata.
+    if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+        return True
+    origins = request.headers.getlist("origin")
+    if not origins:
+        return False  # Non-browser clients, including signed webhooks.
+    expected = os.getenv("SITE_ORIGIN", "").rstrip("/")
+    if PREVIEW or not expected:
+        expected = str(request.base_url).rstrip("/")
+    return origins != [expected]
+
+
 @app.middleware("http")
 async def protect(request: Request, call_next):
     path, method = request.url.path, request.method
@@ -38,7 +61,7 @@ async def protect(request: Request, call_next):
         length = request.headers.get("content-length", "")
         if not length.isdecimal() or len(length) > 8 or int(length) > 65536:
             response = JSONResponse({"detail": "Invalid body size"}, status_code=413)
-        elif request.headers.get("sec-fetch-site") in ("cross-site","same-site"):
+        elif _foreign_request(request):
             response = JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
     allowed = (method, path) in {
         ("GET","/healthz"), ("GET","/owner/login"), ("POST","/owner/login"),
@@ -54,7 +77,7 @@ async def protect(request: Request, call_next):
         response = await call_next(request)
         if response.status_code == 404 and not path.startswith("/api/"):
             response = HTMLResponse((root / "404.html").read_text(encoding="utf8"), status_code=404)
-    style = " 'unsafe-inline'" if path == "/owner/login" else ""
+    style = f" 'sha256-{LOGIN_STYLE_HASH}'" if path == "/owner/login" else ""
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
         "base-uri 'none'; form-action 'self'; connect-src 'self'; style-src 'self'" + style)
