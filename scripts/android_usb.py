@@ -210,6 +210,21 @@ def check_api(cert, port=PORT):
             raise RuntimeError("USB API health check failed.")
         if response.getheader("Access-Control-Allow-Origin") != "https://localhost":
             raise RuntimeError("USB API rejected the Android WebView origin.")
+        # A simple GET can pass even when WebView blocks a JSON POST.
+        conn.request("OPTIONS", "/api/auth/login", headers={
+            "Origin": "https://localhost",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        })
+        response = conn.getresponse()
+        response.read()
+        methods = response.getheader("Access-Control-Allow-Methods", "").split(",")
+        headers = response.getheader("Access-Control-Allow-Headers", "").split(",")
+        if (response.status not in (200, 204)
+                or response.getheader("Access-Control-Allow-Origin") != "https://localhost"
+                or "POST" not in {m.strip().upper() for m in methods}
+                or "content-type" not in {h.strip().lower() for h in headers}):
+            raise RuntimeError("USB API rejected the Android sign-in preflight. Check CORS settings.")
     finally:
         conn.close()
 
@@ -222,6 +237,21 @@ def launch(device):
     if not device("shell", "pidof", PACKAGE, check=False):
         raise RuntimeError("USB app exited during startup. Check Android WebView and app logs.")
     print("PolyGen USB is running. Verify 'USB connected' on the phone before signing in.")
+
+
+def ensure_reverse(device, port):
+    """Only repair a missing tunnel on the original, serial-pinned device."""
+    try:
+        listing = device("reverse", "--list", timeout=5)
+        for line in listing.splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[-2] == port:
+                return "ready" if fields[-1] == port else "conflict"
+        device("reverse", "--no-rebind", port, port, timeout=5)
+        return "restored"
+    except (SystemExit, OSError):
+        # The ADB wrapper reports missing devices and timeouts via SystemExit.
+        return "offline"
 
 
 async def serve(device, cert, key):
@@ -241,11 +271,28 @@ async def serve(device, cert, key):
                     raise RuntimeError("USB API could not start. Check port 8843 and backend settings.")
                 await asyncio.sleep(0.15)
         await asyncio.to_thread(check_api, cert)
-        print("Local HTTPS health and Android origin checks passed.")
+        print("Local HTTPS, Android origin and sign-in preflight checks passed.")
         device("reverse", "--no-rebind", port, port)
         mapped = True
         await asyncio.to_thread(launch, device)
         print("Leave this terminal open. Press Ctrl+C to stop.")
+        previous = "ready"
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=5)
+            if done or server.should_exit:
+                break
+            state = await asyncio.to_thread(ensure_reverse, device, port)
+            if state == "conflict":
+                mapped = False
+            elif state == "restored":
+                mapped = True
+            if state == "offline" and previous != state:
+                print("USB disconnected. Reconnect the same phone to resume.", flush=True)
+            elif state == "conflict" and previous != state:
+                print("USB port 8843 is in use by another mapping. Leaving it unchanged.", flush=True)
+            elif state == "restored" or (state == "ready" and previous == "offline"):
+                print("USB reconnected. Return to PolyGen and use a fresh sign-in code.", flush=True)
+            previous = state
         await task
     finally:
         server.should_exit = True

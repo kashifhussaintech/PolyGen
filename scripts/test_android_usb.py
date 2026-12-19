@@ -115,6 +115,18 @@ class PhoneTests(unittest.TestCase):
                 self.end_headers()
                 self.wfile.write(b'"ok"')
 
+            def do_OPTIONS(self):
+                valid = (self.path == "/api/auth/login"
+                         and self.headers.get("Origin") == "https://localhost"
+                         and self.headers.get("Access-Control-Request-Method") == "POST"
+                         and self.headers.get("Access-Control-Request-Headers") == "content-type")
+                self.send_response(200 if valid else 400)
+                self.send_header("Access-Control-Allow-Origin", "https://localhost")
+                self.send_header("Access-Control-Allow-Methods", "GET, POST")
+                if self.server.allow_json:
+                    self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+                self.end_headers()
+
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             cert, key = usb.identity(root, root / 'public.pem')
@@ -128,13 +140,33 @@ class PhoneTests(unittest.TestCase):
                 thread.start()
                 try:
                     server.allow = True
+                    server.allow_json = True
                     usb.check_api(cert, server.server_port)
+                    server.allow_json = False
+                    with self.assertRaisesRegex(RuntimeError, 'sign-in preflight'):
+                        usb.check_api(cert, server.server_port)
                     server.allow = False
                     with self.assertRaisesRegex(RuntimeError, 'origin'):
                         usb.check_api(cert, server.server_port)
                 finally:
                     server.shutdown()
                     thread.join()
+
+    def test_repairs_usb_tunnel_only_when_missing(self):
+        port = "tcp:8843"
+        device = Mock(side_effect=[SystemExit("disconnected"), "UsbFfs tcp:8080 tcp:8080", "",
+                                   "UsbFfs tcp:8843 tcp:8843", "UsbFfs tcp:8843 tcp:9999"])
+        self.assertEqual(usb.ensure_reverse(device, port), "offline")
+        self.assertEqual(usb.ensure_reverse(device, port), "restored")
+        self.assertEqual(usb.ensure_reverse(device, port), "ready")
+        self.assertEqual(usb.ensure_reverse(device, port), "conflict")
+        writes = [call.args for call in device.call_args_list if call.args[1] != "--list"]
+        self.assertEqual(writes, [("reverse", "--no-rebind", port, port)])
+
+    def test_reconnect_race_does_not_replace_existing_tunnel(self):
+        device = Mock(side_effect=["", SystemExit("already mapped")])
+        self.assertEqual(usb.ensure_reverse(device, "tcp:8843"), "offline")
+        self.assertEqual(device.call_count, 2)
 
     def test_reverse_cleanup_on_failure(self):
         class Server:

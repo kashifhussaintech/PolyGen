@@ -6,44 +6,55 @@ import {
   onSignOut,
   saveSession,
   signOut,
-  type PolyGenAuthTokens,
   type PolyGenUser,
 } from '../lib/auth'
 import { Cuboid } from 'lucide-react'
 import './FoundryAuthGate.css'
 import { isAndroid, usbStudio } from '../apiBase'
+import { signIn, SignInError, usbReachable } from '../lib/studioLogin'
 import { SERVER_KEY } from '../server'
 
-function UsbConnection({ apiBase }: { apiBase: string }) {
+function UsbConnection({ apiBase, busy }: { apiBase: string, busy: boolean }) {
   const [state, setState] = useState<'checking' | 'online' | 'offline'>('checking')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    let active = true
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 7000)
-    setState('checking')
-    async function probe() {
-      try {
-        const response = await fetch(apiBase + '/health', {
-          cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
-        })
-        const ok = response.ok && await response.json() === 'ok'
-        if (active) setState(ok ? 'online' : 'offline')
-      } catch {
-        if (active) setState('offline')
-      } finally {
-        window.clearTimeout(timer)
-      }
+    if (busy) return
+    let current: AbortController | undefined
+    let timer: number | undefined
+    function stop() {
+      window.clearTimeout(timer)
+      current?.abort()
+      current = undefined
     }
-    void probe()
-    return () => { active = false; window.clearTimeout(timer); controller.abort() }
-  }, [apiBase, attempt])
+    async function probe() {
+      stop()
+      if (document.hidden) return
+      const controller = new AbortController()
+      current = controller
+      const online = await usbReachable(apiBase, controller)
+      if (current !== controller) return
+      setState(online ? 'online' : 'offline')
+      timer = window.setTimeout(probe, online ? 15000 : 4000)
+    }
+    function refresh() {
+      setState('checking')
+      void probe()
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+      stop()
+    }
+  }, [apiBase, attempt, busy])
   return (
-    <p className="server-choice" role="status">
-      {state === 'checking' && 'Checking USB connection…'}
-      {state === 'online' && 'USB connected. Keep the computer terminal open.'}
-      {state === 'offline' && 'No USB connection. Reconnect the cable and restart the USB script on your computer. '}
-      {state !== 'checking' && <button type="button" onClick={() => setAttempt(n => n + 1)}>Check again</button>}
+    <p className="server-choice usb-status" role="status" data-state={busy ? 'checking' : state}>
+      <span>{busy ? 'Contacting Studio…' : state === 'checking' ? 'Checking USB connection…'
+        : state === 'online' ? 'USB connected. Keep the PC terminal open.'
+        : 'USB offline. Reconnect the cable and keep the PC launcher running. Checking again automatically.'}</span>
+      {!busy && state !== 'checking' && <button type="button" onClick={() => setAttempt(n => n + 1)}>Check again</button>}
     </p>
   )
 }
@@ -73,27 +84,18 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
     setBusy(true)
     setError('')
     try {
-      const response = await fetch(apiBase + '/auth/login', {
-        method:'POST', redirect:'error', signal:AbortSignal.timeout(15000), headers:{'Content-Type':'application/json'}, body
-      })
-      const responseBody = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        if (response.status === 429) {
-          throw new Error('Too many sign-in attempts. Wait 15 minutes before trying again.')
-        }
-        if (response.status === 401) {
-          throw new Error('Check your owner email and password. Wait for the next PolyGen code. Codes used during recovery cannot be reused. If this continues, check that your phone and computer clocks agree.')
-        }
-        const fallback = response.status === 422 ? 'Check your email and the required fields.'
-          : 'Could not authenticate. Please try again.'
-        throw new Error(typeof responseBody?.detail === 'string' ? responseBody.detail : fallback)
+      const tokens = await signIn(apiBase, body, usbStudio)
+      try {
+        saveSession(tokens)
+      } catch {
+        throw new SignInError('Signed in, but the app could not save your session. Reopen PolyGen and use a fresh code.')
       }
-      const tokens = responseBody as PolyGenAuthTokens
-      saveSession(tokens)
+      setPassword('')
+      setCode('')
       setUser(tokens.user)
     } catch (cause) {
       setCode('')
-      setError(cause instanceof TypeError ? 'Cannot reach PolyGen. Check your connection and try again.' : cause instanceof Error ? cause.message : 'Could not connect to the PolyGen API')
+      setError(cause instanceof SignInError ? cause.message : 'Unable to sign in. Reopen PolyGen and try again.')
     } finally {
       setBusy(false)
     }
@@ -131,11 +133,11 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
 
   return (
     <main className="foundry-auth-stage">
-      <section className="foundry-auth-card" aria-labelledby="foundry-auth-title">
+      <section className={usbStudio ? 'foundry-auth-card usb-login' : 'foundry-auth-card'} aria-labelledby="foundry-auth-title">
         <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Cuboid aria-hidden="true" /></a>
         <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
         <h2 id="foundry-auth-title">Sign in to your workspace</h2>
-        {usbStudio && <UsbConnection apiBase={apiBase} />}
+        {usbStudio && <UsbConnection apiBase={apiBase} busy={busy} />}
         {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
           <button type="button" disabled={busy} onClick={() => {
             clearSession()
@@ -143,7 +145,8 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
             location.reload()
           }}>Change server</button></p>}
         <p className="foundry-auth-description">
-          Use your PolyGen owner email and password. Open your authenticator app for a fresh six-digit PolyGen code.
+          {usbStudio ? 'Use your owner account and a fresh six-digit PolyGen code.'
+            : 'Use your PolyGen owner email and password. Open your authenticator app for a fresh six-digit PolyGen code.'}
         </p>
         {error && <div className="foundry-auth-error" role="alert">{error}</div>}
         <form onSubmit={submit} aria-busy={busy} onInput={() => setError('')}>

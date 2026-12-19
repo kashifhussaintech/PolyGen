@@ -301,7 +301,42 @@
 }
 
 /* Mobile adjustments */
+.usb-login .usb-status {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 12px 0;
+  padding: 8px 10px;
+}
+
+.usb-login .usb-status[data-state="offline"] {
+  color: #ffccc5;
+  border-color: #8c4e47;
+}
+
+.usb-login .usb-status button {
+  min-height: 44px;
+  padding: 8px;
+}
+
+.usb-login .foundry-auth-error {
+  margin-bottom: 14px;
+  font-size: 14px;
+}
+
 @media (max-width: 480px) {
+  .usb-login .foundry-auth-mark {
+    float: left;
+    width: 36px;
+    height: 36px;
+    margin: 0 10px 12px 0;
+  }
+
+  .usb-login .foundry-auth-mark svg { width: 20px; height: 20px; }
+  .usb-login .foundry-auth-eyebrow { margin: 0; padding: 9px 0; font-size: 11px; }
+  .usb-login h2 { clear: both; font-size: 23px; }
+  .usb-login .foundry-auth-description { margin-bottom: 12px; }
+  .usb-login form { gap: 12px; }
+
   .foundry-auth-card {
     padding: 20px;
   }
