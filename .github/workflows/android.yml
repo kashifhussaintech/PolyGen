@@ -45,11 +45,7 @@ jobs:
           source "$RUNNER_TEMP/usb/bin/activate"
           pip install "cryptography>=43,<51" "uvicorn>=0.30,<1"
           python -m unittest discover -s ../scripts -p test_android_usb.py -v
-          python ../scripts/android_usb.py --prepare
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          cp "android/$apk" "$RUNNER_TEMP/standard.apk"
-          VITE_POLYGEN_USB=1 npm run cap:sync
-          cd android
-          bash gradlew --no-daemon -Pandroid.builder.sdkDownload=false -PpolygenUsb :app:assembleDebug
+          python ../scripts/android_usb.py --build-only
+          apk=android/app/build/outputs/apk/usb/PolyGen-USB-debug.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
-          python ../../scripts/check_usb_build.py "$RUNNER_TEMP/standard.apk" "$apk"
+          python ../scripts/check_usb_build.py android/app/build/outputs/apk/debug/app-debug.apk "$apk"

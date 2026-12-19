@@ -14,6 +14,8 @@ Use this mode to run the API on your PC without opening a LAN port. The regular 
 .\scripts\android-usb.ps1 -Rebuild
 ```
 
+   `-Rebuild` creates a temporary frontend with its own dependencies. This lets the USB build run when Windows has locked the project's `esbuild.exe`. The paired APK is saved at `frontend/android/app/build/outputs/apk/usb/PolyGen-USB-debug.apk`. To build and check it without installing or starting the server, run `.\backend\.venv\Scripts\python.exe .\scripts\android_usb.py --build-only` after setting up the dependencies and Android SDK.
+
 4. The launcher opens **PolyGen USB** and checks that the process stays running. Leave the terminal open. Wait for **USB connected** on the phone. If needed, tap **Check again**. Then sign in with your password and a fresh authenticator code. The app uses `https://127.0.0.1:8843/api` through USB automatically. Try a small generation, open the result and save the GLB with the document picker. Provider configuration and GPU availability still determine generation time.
 5. Sign out before disconnecting. Press Ctrl+C to stop the API and remove the reverse mapping. On future connections run `.\scripts\android-usb.ps1` without the rebuild flag. Rebuild after updates, changing PCs or replacing your certificate. If the terminal was terminated unexpectedly, verify `adb -d reverse --list` before removing an abandoned PolyGen mapping with `adb -d reverse --remove tcp:8843`.
 

@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -58,21 +59,46 @@ def identity(folder: Path, resource: Path):
     return cert_path, key_path
 
 
-def build():
+def _assemble(front, npm):
     env = dict(os.environ, VITE_POLYGEN_USB="1")
+    subprocess.run([npm, "run", "cap:sync"], env=env, cwd=front, check=True)
+    android = front / "android"
+    wrapper = [str(android / "gradlew.bat")] if os.name == "nt" else ["bash", "gradlew"]
+    subprocess.run([*wrapper, "--no-daemon", "-PpolygenUsb", "-Pandroid.builder.sdkDownload=false",
+                    ":app:assembleDebug"], cwd=android, check=True)
+    return android / "app/build/outputs/apk/debug/app-debug.apk"
+
+
+def build(*, isolated=False):
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         raise SystemExit("Install Node.js 24 with npm.")
-    # Reuse the validated Windows dependencies while Vite may be running.
     suffix = ".cmd" if os.name == "nt" else ""
-    if not all((FRONT / "node_modules/.bin" / (tool + suffix)).is_file()
-               for tool in ("cap", "vite", "tsc")):
-        subprocess.run([npm, "ci"], cwd=FRONT, check=True)
-    subprocess.run([npm, "run", "cap:sync"], env=env, cwd=FRONT, check=True)
-    wrapper = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    subprocess.run([str(wrapper), "-PpolygenUsb", "-Pandroid.builder.sdkDownload=false",
-                    ":app:assembleDebug"], cwd=ANDROID, check=True)
-    return ANDROID / "app/build/outputs/apk/debug/app-debug.apk"
+    if not isolated and all((FRONT / "node_modules/.bin" / (tool + suffix)).is_file()
+                            for tool in ("cap", "vite", "tsc")):
+        return _assemble(FRONT, npm)
+
+    # npm ci removes node_modules first, which fails on a running Windows esbuild.
+    # Stage only build inputs, including this PC's public USB certificate.
+    print("Building in a temporary folder. Existing frontend dependencies will stay untouched.", flush=True)
+    with TemporaryDirectory(prefix="pg-usb-", ignore_cleanup_errors=True) as temp:
+        staged = Path(temp) / "frontend"
+        staged.mkdir()
+        for pattern in ("package*.json", "tsconfig*.json", "index.html", "vite.config.*",
+                        "capacitor.config.*", "postcss.config.*", "tailwind.config.*"):
+            for source in FRONT.glob(pattern):
+                shutil.copy2(source, staged / source.name)
+        ignore = shutil.ignore_patterns("node_modules", "build", ".gradle", ".idea", ".env*",
+                                        "*.key", "*.keystore", "*.jks", "capacitor-cordova-android-plugins")
+        for name in ("src", "public", "android"):
+            shutil.copytree(FRONT / name, staged / name, ignore=ignore)
+        subprocess.run([npm, "ci", "--include=dev", "--no-audit", "--no-fund"], cwd=staged, check=True)
+        apk = _assemble(staged, npm)
+        output = ANDROID / "app/build/outputs/apk/usb/PolyGen-USB-debug.apk"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(apk, output)
+    print(f"USB APK built at {output}", flush=True)
+    return output
 
 
 PACKAGE = "com.polygen.studio.usb"
@@ -232,10 +258,16 @@ async def serve(device, cert, key):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rebuild", action="store_true", help="Rebuild and install after code changes")
-    parser.add_argument("--prepare", action="store_true", help="Prepare the debug certificate without a device")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--prepare", action="store_true", help="Prepare the debug certificate without a device")
+    mode.add_argument("--build-only", action="store_true", help="Build a paired APK in isolation without ADB")
     args = parser.parse_args()
     cert, key = identity(HOME, PUBLIC)
     if args.prepare:
+        return
+    if args.build_only:
+        from check_usb_build import check
+        check(build(isolated=True), True)
         return
     adb = shutil.which("adb")
     print("Checking the USB cable and Android debugging. Waiting up to 90 seconds...", flush=True)
@@ -260,7 +292,7 @@ def main():
     if (args.rebuild or not marker.exists() or marker.read_text() != fingerprint
             or not device("shell", "pm", "path", PACKAGE, check=False).startswith("package:")):
         from check_usb_build import check
-        apk = build()
+        apk = build(isolated=args.rebuild)
         check(apk, True)
         result = device("install", "-r", str(apk), timeout=180)
         if "Success" not in result or not device("shell", "pm", "path", PACKAGE).startswith("package:"):

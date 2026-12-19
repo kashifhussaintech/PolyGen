@@ -12,6 +12,49 @@ from unittest.mock import Mock, patch
 import android_usb as usb
 
 
+class BuildTests(unittest.TestCase):
+    def test_incomplete_dependencies_are_never_cleaned_in_place(self):
+        with TemporaryDirectory() as temp:
+            front = Path(temp) / "frontend"
+            android = front / "android"
+            for name in ("src", "public", "node_modules", "android/app/src/usb/res/raw"):
+                (front / name).mkdir(parents=True)
+            locked = front / "node_modules/esbuild.exe"
+            locked.write_bytes(b"running")
+            cert = Path("android/app/src/usb/res/raw/usb_host.pem")
+            (front / cert).write_bytes(b"public cert")
+            (front / "package-lock.json").write_text("{}")
+            (front / ".env").write_text("local")
+            calls = []
+
+            def run(cmd, *, cwd, check, env=None):
+                self.assertTrue(check)
+                self.assertFalse(cwd.is_relative_to(front))
+                calls.append((cmd, cwd))
+                if cmd[1] == "ci":
+                    self.assertFalse((cwd / "node_modules").exists())
+                    self.assertFalse((cwd / ".env").exists())
+                    self.assertTrue((cwd / "package-lock.json").is_file())
+                    self.assertEqual((cwd / cert).read_bytes(), b"public cert")
+                elif cmd[1] == "run":
+                    self.assertEqual(env["VITE_POLYGEN_USB"], "1")
+                    self.assertEqual(cwd, calls[0][1])
+                else:
+                    self.assertIn("-PpolygenUsb", cmd)
+                    output = cwd / "app/build/outputs/apk/debug/app-debug.apk"
+                    output.parent.mkdir(parents=True)
+                    output.write_bytes(b"fixture")
+
+            with patch.object(usb, "FRONT", front), patch.object(usb, "ANDROID", android), \
+                    patch.object(usb.shutil, "which", return_value="npm"), \
+                    patch.object(usb.subprocess, "run", side_effect=run):
+                result = usb.build()
+            self.assertEqual(len(calls), 3)
+            self.assertFalse(calls[0][1].exists())
+            self.assertEqual(result.read_bytes(), b"fixture")
+            self.assertEqual(locked.read_bytes(), b"running")
+
+
 class PhoneTests(unittest.TestCase):
     def test_detects_phone_states(self):
         for line, reason in [
