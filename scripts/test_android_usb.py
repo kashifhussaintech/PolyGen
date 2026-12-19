@@ -13,22 +13,42 @@ import android_usb as usb
 
 
 class PhoneTests(unittest.TestCase):
-    def test_rejects_unauthorized_phone(self):
-        with patch.object(usb.subprocess, 'run', return_value=subprocess.CompletedProcess(
-                [], 1, '', 'unauthorized')):
-            with self.assertRaises(SystemExit):
-                usb.usb_device('adb')
+    def test_detects_phone_states(self):
+        for line, reason in [
+                ("", "No USB phone"), ("xyz unauthorized", "tap Allow"),
+                ("xyz offline", "offline"), ("one device\ntwo device", "Multiple"),
+                ("emulator-5554 device", "No USB phone"),
+                ("192.168.1.1:5555 device", "No USB phone"),
+                ("adb-name._adb-tls-connect._tcp device", "No USB phone")]:
+            with self.subTest(line=line), patch.object(usb, "_adb", return_value=
+                    subprocess.CompletedProcess([], 0, "List of devices attached\n" + line, "")):
+                with self.assertRaisesRegex(SystemExit, reason):
+                    usb.usb_device("adb", wait_seconds=0)
 
-    def test_usb_selection_stays_on_one_device(self):
+    def test_windows_list_fallback(self):
+        def run(adb, *args, **kw):
+            values = {("devices", "-l"): "testdevice device model:Phone",
+                      ("-s", "testdevice", "shell", "getprop", "sys.usb.state"): "mtp,adb"}
+            return subprocess.CompletedProcess(args, int(args not in values), values.get(args, ''), '')
+        with patch.object(usb, '_adb', side_effect=run):
+            self.assertEqual(usb._phone_status('adb'), ('testdevice', 'Ready'))
+
+    def test_waits_for_approval_and_pins_target(self):
+        states = iter(['unauthorized', 'device'])
         def run(args, **kw):
-            if args[1] == '-d':
-                return subprocess.CompletedProcess(args, 0, 'testdevice', '')
+            if args[1:] == ['devices', '-l']:
+                return subprocess.CompletedProcess(args, 0, f'testdevice {next(states)} usb:2', '')
             self.assertEqual(args[1:3], ['-s', 'testdevice'])
             return subprocess.CompletedProcess(args, 0, 'device' if args[-1] == 'get-state' else '', '')
-        with patch.object(usb.subprocess, 'run', side_effect=run):
+        with patch.object(usb.subprocess, 'run', side_effect=run), patch.object(usb.time, 'sleep'):
             device, device_id = usb.usb_device('adb')
             device('reverse', '--list')
             self.assertNotIn('testdevice', device_id)
+
+    def test_single_usb_with_emulator(self):
+        rows = "List of devices attached\nemulator-5554 device\nphone device usb:1"
+        with patch.object(usb, '_adb', return_value=subprocess.CompletedProcess([], 0, rows, '')):
+            self.assertEqual(usb._phone_status('adb'), ('phone', 'Ready'))
 
     def test_launch_requires_process(self):
         with patch.object(usb.time, 'sleep'):

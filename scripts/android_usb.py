@@ -63,7 +63,11 @@ def build():
     npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
     if not npm:
         raise SystemExit("Install Node.js 24 with npm.")
-    subprocess.run([npm, "ci"], cwd=FRONT, check=True)
+    # Reuse the validated Windows dependencies while Vite may be running.
+    suffix = ".cmd" if os.name == "nt" else ""
+    if not all((FRONT / "node_modules/.bin" / (tool + suffix)).is_file()
+               for tool in ("cap", "vite", "tsc")):
+        subprocess.run([npm, "ci"], cwd=FRONT, check=True)
     subprocess.run([npm, "run", "cap:sync"], env=env, cwd=FRONT, check=True)
     wrapper = ANDROID / ("gradlew.bat" if os.name == "nt" else "gradlew")
     subprocess.run([str(wrapper), "-PpolygenUsb", "-Pandroid.builder.sdkDownload=false",
@@ -75,24 +79,96 @@ PACKAGE = "com.polygen.studio.usb"
 ACTIVITY = PACKAGE + "/com.polygen.studio.MainActivity"
 
 
-def usb_device(adb):
-    """Select one USB transport and keep that same target throughout the run."""
-    result = subprocess.run([adb, "-d", "get-serialno"], capture_output=True,
-                            text=True, timeout=20)
-    serial = result.stdout.strip()
-    if result.returncode or not serial or serial == "unknown":
-        raise SystemExit("Connect exactly one phone by USB. Unlock it and approve debugging.")
+def _adb(adb, *args, timeout=12):
+    try:
+        return subprocess.run([adb, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"ADB timed out during {args[0]}. Reconnect the phone and try again.")
+
+
+def _phone_status(adb):
+    listing = _adb(adb, "devices", "-l")
+    if listing.returncode:
+        detail = listing.stderr.strip() or listing.stdout.strip()
+        return None, "ADB could not list devices. " + detail[:250]
+    phones = []
+    for line in listing.stdout.splitlines():
+        parts = line.split()
+        if len(parts) < 2 or line.startswith(("List of devices", "*")):
+            continue
+        serial, state = parts[:2]
+        if (serial.startswith("emulator-") or ":" in serial
+                or "._adb-tls-" in serial or serial.startswith("????????")):
+            continue
+        phones.append((serial, state, any(p.startswith("usb:") for p in parts[2:])))
+    if not phones:
+        return None, ("No USB phone visible to ADB. Reconnect with a data cable, "
+                      "select File transfer on the phone and keep it unlocked.")
+    if len(phones) > 1:
+        return None, "Multiple USB devices detected. Leave only your intended phone connected."
+    serial, state, usb = phones[0]
+    if state == "unauthorized":
+        return None, "Phone detected. Unlock it and tap Allow on the USB debugging prompt for this PC."
+    if state == "offline":
+        return None, "Phone is offline. Unplug it, unlock it and reconnect it."
+    if state != "device":
+        return None, f"ADB reports {state}. Wait for Android to finish starting."
+    # Some Windows platform-tools versions omit 'usb:' from devices -l.
+    # Never select an ambiguous, wireless or virtual target as a fallback.
+    if not usb:
+        selected = _adb(adb, "-d", "get-serialno")
+        usb = selected.returncode == 0 and selected.stdout.strip() == serial
+        if not usb:
+            path = _adb(adb, "-s", serial, "get-devpath")
+            usb = path.returncode == 0 and path.stdout.strip().startswith("usb:")
+        if not usb:
+            config = _adb(adb, "-s", serial, "shell", "getprop", "sys.usb.state")
+            usb = (config.returncode == 0 and "adb" in config.stdout.strip().split(",")
+                   and serial.isalnum() and len(serial) >= 4)
+        if not usb:
+            return None, "ADB sees a device but cannot confirm USB. Reconnect the USB cable."
+    return serial, "Ready"
+
+
+def usb_device(adb, wait_seconds=90):
+    deadline = time.monotonic() + wait_seconds
+    last = None
+    restarted = False
+    started = time.monotonic()
+    while True:
+        serial, message = _phone_status(adb)
+        if serial:
+            break
+        if last != message:
+            print(message, flush=True)
+            last = message
+        if time.monotonic() >= deadline:
+            raise SystemExit("Phone connection timed out. " + message)
+        if (not restarted and message.startswith("No USB phone") and
+                time.monotonic() - started >= 8):
+            # Only restart an empty server, never interrupt another ADB device.
+            current = _adb(adb, "devices")
+            if current.returncode == 0 and current.stdout.strip() == "List of devices attached":
+                print("Refreshing the empty ADB device list once...", flush=True)
+                _adb(adb, "kill-server")
+                _adb(adb, "start-server")
+            restarted = True
+        time.sleep(2)
 
     def device(*args, check=True, timeout=25):
-        proc = subprocess.run([adb, "-s", serial, *args], capture_output=True,
-                              text=True, timeout=timeout)
+        proc = _adb(adb, "-s", serial, *args, timeout=timeout)
         if proc.returncode and check:
             message = proc.stderr.strip() or proc.stdout.strip()
+            if "INSTALL_FAILED_USER_RESTRICTED" in message:
+                raise SystemExit("The phone declined the install. Check the installation prompt on the phone.")
+            if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in message:
+                raise SystemExit("Signing key mismatch. Keep the installed app and use its original build PC.")
             raise SystemExit(f"ADB {args[0]} failed. {message[:300]}")
         return proc.stdout.strip() if proc.returncode == 0 else ""
 
     if device("get-state", check=False) != "device":
-        raise SystemExit("Unlock your phone and authorize USB debugging for this computer.")
+        raise SystemExit("The phone disconnected. Reconnect the cable and try again.")
     if device("shell", "getprop", "ro.kernel.qemu", check=False) == "1":
         raise SystemExit("Connect a physical Android device.")
     return device, hashlib.sha256(serial.encode()).hexdigest()[:16]
@@ -162,6 +238,7 @@ def main():
     if args.prepare:
         return
     adb = shutil.which("adb")
+    print("Checking the USB cable and Android debugging. Waiting up to 90 seconds...", flush=True)
     if not adb:
         raise SystemExit("Add Android SDK platform-tools to PATH.")
     device, device_id = usb_device(adb)
