@@ -1,21 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { clearSession } from '../lib/auth'
-import { privateApi, SERVER_KEY } from '../server'
+import { checkStudioServer, SERVER_KEY } from '../server'
 
 export function MobileServer() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy) return
     const value = String(new FormData(event.currentTarget).get('server'))
+    setError('')
     setBusy(true)
     try {
-      const base = privateApi(value)
-      const response = await fetch(base + '/health', {
-        signal: AbortSignal.timeout(10000), cache:'no-store', redirect:'error', credentials:'omit'
-      })
-      const body = await response.json()
-      if (!response.ok || body.service !== 'polygen-api' || body.status !== 'healthy') throw new Error()
+      const base = await checkStudioServer(value)
       clearSession()
       localStorage.setItem(SERVER_KEY,base)
       window.location.reload()
@@ -31,7 +28,7 @@ export function MobileServer() {
       <p>Use your own private HTTPS API server. Check the domain before signing in.</p>
       <form onSubmit={connect}>
         <label>Server URL<input name="server" required type="url" autoComplete="off"
-          placeholder="https://studio.example.com" pattern="https://.*" /></label>
+          placeholder="https://studio.example.com" pattern="https://.*" readOnly={busy} /></label>
         {error && <div role="alert" className="foundry-auth-error">{error}</div>}
         <button type="submit" disabled={busy}>{busy ? 'Connecting…' : 'Check connection'}</button>
       </form>
