@@ -2,7 +2,7 @@ name: Android debug build
 on:
   workflow_dispatch:
   push:
-    branches: [main, mobile/android-performance]
+    branches: [main, mobile/android-performance, 'release/usb-*']
     paths: ['frontend/**', 'scripts/*usb*', '.github/workflows/android.yml']
 permissions:
   contents: read
@@ -43,7 +43,8 @@ jobs:
           export JAVA_HOME="$JAVA_HOME_21_X64"
           python3 -m venv "$RUNNER_TEMP/usb"
           source "$RUNNER_TEMP/usb/bin/activate"
-          pip install "cryptography>=43,<51"
+          pip install "cryptography>=43,<51" "uvicorn>=0.30,<1"
+          python -m unittest discover -s ../scripts -p test_android_usb.py -v
           python ../scripts/android_usb.py --prepare
           apk=app/build/outputs/apk/debug/app-debug.apk
           cp "android/$apk" "$RUNNER_TEMP/standard.apk"

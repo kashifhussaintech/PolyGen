@@ -1,0 +1,96 @@
+"""Run with python -m unittest discover -s scripts -p test_android_usb.py."""
+import asyncio
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+import ssl
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from unittest.mock import Mock, patch
+
+import android_usb as usb
+
+
+class PhoneTests(unittest.TestCase):
+    def test_rejects_unauthorized_phone(self):
+        with patch.object(usb.subprocess, 'run', return_value=subprocess.CompletedProcess(
+                [], 1, '', 'unauthorized')):
+            with self.assertRaises(SystemExit):
+                usb.usb_device('adb')
+
+    def test_usb_selection_stays_on_one_device(self):
+        def run(args, **kw):
+            if args[1] == '-d':
+                return subprocess.CompletedProcess(args, 0, 'testdevice', '')
+            self.assertEqual(args[1:3], ['-s', 'testdevice'])
+            return subprocess.CompletedProcess(args, 0, 'device' if args[-1] == 'get-state' else '', '')
+        with patch.object(usb.subprocess, 'run', side_effect=run):
+            device, device_id = usb.usb_device('adb')
+            device('reverse', '--list')
+            self.assertNotIn('testdevice', device_id)
+
+    def test_launch_requires_process(self):
+        with patch.object(usb.time, 'sleep'):
+            with self.assertRaises(RuntimeError):
+                usb.launch(Mock(side_effect=['Status: ok', '']))
+            with self.assertRaises(RuntimeError):
+                usb.launch(Mock(return_value='Error: Activity not found'))
+            device = Mock(side_effect=['Status: ok', '123'])
+            usb.launch(device)
+            device.assert_any_call('shell', 'pidof', 'com.polygen.studio.usb', check=False)
+
+    def test_loopback_tls_and_webview_origin(self):
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                self.send_response(200 if self.path == '/api/health' else 404)
+                if self.server.allow:
+                    self.send_header('Access-Control-Allow-Origin', self.headers['Origin'])
+                self.end_headers()
+                self.wfile.write(b'"ok"')
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cert, key = usb.identity(root, root / 'public.pem')
+            self.assertNotIn(b'PRIVATE KEY', (root / 'public.pem').read_bytes())
+            self.assertEqual(cert.read_bytes(), (root / 'public.pem').read_bytes())
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert, key)
+            with HTTPServer(('127.0.0.1', 0), Handler) as server:
+                server.socket = context.wrap_socket(server.socket, server_side=True)
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    server.allow = True
+                    usb.check_api(cert, server.server_port)
+                    server.allow = False
+                    with self.assertRaisesRegex(RuntimeError, 'origin'):
+                        usb.check_api(cert, server.server_port)
+                finally:
+                    server.shutdown()
+                    thread.join()
+
+    def test_reverse_cleanup_on_failure(self):
+        class Server:
+            started = True
+            should_exit = False
+            async def serve(self):
+                while not self.should_exit:
+                    await asyncio.sleep(0.01)
+        with patch('uvicorn.Server', return_value=Server()), patch.object(usb, 'check_api'), \
+                patch.object(usb, 'launch', side_effect=RuntimeError('launch failed')):
+            device = Mock()
+            with self.assertRaisesRegex(RuntimeError, 'launch failed'):
+                asyncio.run(usb.serve(device, 'cert', 'key'))
+            device.assert_called_with('reverse', '--remove', 'tcp:8843', check=False)
+            device = Mock(side_effect=RuntimeError('busy'))
+            with self.assertRaisesRegex(RuntimeError, 'busy'):
+                asyncio.run(usb.serve(device, 'cert', 'key'))
+            device.assert_called_once_with('reverse', '--no-rebind', 'tcp:8843', 'tcp:8843')
+
+
+if __name__ == '__main__':
+    unittest.main()

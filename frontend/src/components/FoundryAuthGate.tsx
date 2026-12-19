@@ -14,6 +14,40 @@ import './FoundryAuthGate.css'
 import { isAndroid, usbStudio } from '../apiBase'
 import { SERVER_KEY } from '../server'
 
+function UsbConnection({ apiBase }: { apiBase: string }) {
+  const [state, setState] = useState<'checking' | 'online' | 'offline'>('checking')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => controller.abort(), 7000)
+    setState('checking')
+    async function probe() {
+      try {
+        const response = await fetch(apiBase + '/health', {
+          cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+        })
+        const ok = response.ok && await response.json() === 'ok'
+        if (active) setState(ok ? 'online' : 'offline')
+      } catch {
+        if (active) setState('offline')
+      } finally {
+        window.clearTimeout(timer)
+      }
+    }
+    void probe()
+    return () => { active = false; window.clearTimeout(timer); controller.abort() }
+  }, [apiBase, attempt])
+  return (
+    <p className="server-choice" role="status">
+      {state === 'checking' && 'Checking USB connection…'}
+      {state === 'online' && 'USB connected. Keep the computer terminal open.'}
+      {state === 'offline' && 'No USB connection. Reconnect the cable and restart the USB script on your computer. '}
+      {state !== 'checking' && <button type="button" onClick={() => setAttempt(n => n + 1)}>Check again</button>}
+    </p>
+  )
+}
+
 export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{apiBase:string}>) {
   const [user, setUser] = useState<PolyGenUser | null>(null)
   const [email, setEmail] = useState('')
@@ -101,7 +135,7 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
         <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Cuboid aria-hidden="true" /></a>
         <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
         <h2 id="foundry-auth-title">Sign in to your workspace</h2>
-        {usbStudio && <p className="server-choice">USB · Keep your PC connected and the Studio server running.</p>}
+        {usbStudio && <UsbConnection apiBase={apiBase} />}
         {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}
           <button type="button" disabled={busy} onClick={() => {
             clearSession()

@@ -138,7 +138,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
 
   return (
     <>
-      <div className="scene-stage">
+      <div className="scene-stage" data-model-state={modelUrl ? status : 'placeholder'}>
         <Canvas
           key={forceWebGL ? 'webgl' : 'auto'}
           camera={{ position: [3.2, 2.4, 4.2], fov: 42 }}

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-const BASE_URL = 'http://127.0.0.1:5173';
+const BASE_URL = 'http://127.0.0.1:5174';
 const API_URL = 'http://127.0.0.1:8002';
 
 // Use a short-lived, dedicated test session. Never store owner MFA material here.
@@ -14,52 +14,18 @@ async function openStudio(page: Page) {
   await page.addInitScript(({origin, data}) => {
     if (location.origin === origin && window === window.top) {
       sessionStorage.setItem('polygen.owner.v2', JSON.stringify(data))
-      console.log('[TEST] Session storage set:', sessionStorage.getItem('polygen.owner.v2'))
     }
   }, {origin: new URL(BASE_URL).origin, data: {access_token: session, user}})
 
-  // Capture console errors
-  page.on('console', msg => {
-    if (msg.type() === 'error') console.log('[BROWSER ERROR]', msg.text())
-  })
-  page.on('pageerror', err => console.log('[BROWSER PAGE ERROR]', err.message))
-
-  // Capture failed network requests
-  page.on('response', response => {
-    if (response.status() >= 400) {
-      console.log('[BROWSER NETWORK ERROR]', response.status(), response.url())
-    }
-  })
-
-  await page.goto(BASE_URL, {waitUntil: 'domcontentloaded', timeout: 30000})
-
-  // Wait for the app to finish loading - wait for either the main content or sign-in page
-  // The FoundryAuthGate shows "Restoring secure Foundry session..." while checking
-  await page.waitForFunction(() => {
-    const sessionData = sessionStorage.getItem('polygen.owner.v2')
-    return sessionData !== null
-  }, {timeout: 10000})
-
-  // Wait longer for React to hydrate and render
-  await page.waitForTimeout(3000)
-
-  // Wait for the main app to render (not the sign-in page)
-  // Use locator.or for multiple possible texts
-  await page.locator('text=GENERATIVE 3D WORKSPACE').or(page.locator('text=Sign in to your workspace')).or(page.locator('text=Restoring secure Foundry session')).first().waitFor({timeout: 20000})
-
-  // If sign-in page is shown, something is wrong
-  const isSignIn = await page.locator('text=Sign in to your workspace').isVisible().catch(() => false)
-  if (isSignIn) {
-    throw new Error('App showed sign-in page instead of main content. Session may not be valid.')
-  }
-
-  // Debug: check session storage after navigation
-  const stored = await page.evaluate(() => sessionStorage.getItem('polygen.owner.v2'))
-  console.log('[TEST] Session storage after navigation:', stored)
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('button[data-tab="create"]')).toBeVisible({ timeout: 20000 })
 }
 
+test.use({ trace: 'off', screenshot: 'off', video: 'off' })
 test.describe('PolyGen Browser Check', () => {
-  test('Desktop: Load app, check 3D viewport, no console errors', async ({ page, context }) => {
+  test.skip(!process.env.POLYGEN_BROWSER_SESSION, 'Requires a dedicated test session on port 8002')
+
+  test('Desktop: Load app and check 3D viewport', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openStudio(page)
     // Wait for the app to load - check for main elements
@@ -73,10 +39,6 @@ test.describe('PolyGen Browser Check', () => {
     await expect(page.locator('button[data-tab="create"]')).toBeVisible();
     await expect(page.locator('button[data-tab="library"]')).toBeVisible();
     await expect(page.locator('button[data-tab="foundry"]')).toBeVisible();
-
-    // Take desktop screenshot
-    await page.screenshot({ path: 'tests/screenshots/desktop.png', fullPage: true });
-
   });
 
   test('Mobile (390px): Load app, check layout', async ({ page }) => {
@@ -88,13 +50,11 @@ test.describe('PolyGen Browser Check', () => {
 
     // Check mobile layout - use nav button
     await expect(page.locator('button[data-tab="create"]')).toBeVisible();
-
-    // Take mobile screenshot
-    await page.screenshot({ path: 'tests/screenshots/mobile.png', fullPage: true });
-
   });
 
-  test('Main flow: Submit text-to-3D generation', async ({ page }) => {
+  test('Main flow: Submit text-to-3D generation', async ({ page }, testInfo) => {
+    test.skip(process.env.POLYGEN_LIVE_GENERATION !== '1' || testInfo.project.name !== 'chromium' || testInfo.retry > 0,
+      'A single real submission requires explicit opt-in')
     await page.setViewportSize({ width: 1280, height: 720 });
     await openStudio(page)
     // Wait for app to load
@@ -106,22 +66,11 @@ test.describe('PolyGen Browser Check', () => {
 
     // Click generate button
     const generateBtn = page.locator('button:has-text("Generate 3D asset")');
-    await generateBtn.click();
-
-    // Should show submitting state - use the notice text
-    await expect(page.locator('text=Submitting generation request')).toBeVisible({ timeout: 5000 });
-
-    // Wait for the request to complete
-    await page.waitForTimeout(5000);
-
-    // Check for notice message
-    const notice = page.locator('.notice, [role="status"]');
-    const noticeText = await notice.textContent().catch(() => '');
-
-
-    // Take screenshot after generation attempt
-    await page.screenshot({ path: 'tests/screenshots/after-generation.png', fullPage: true });
-  });
+    const submitted = page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/jobs' && response.request().method() === 'POST')
+    await generateBtn.click()
+    expect((await submitted).ok()).toBeTruthy()
+  })
 
   test('Check API health endpoint', async ({ page }) => {
     const response = await page.request.get(`${API_URL}/api/health`);

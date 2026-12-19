@@ -39,3 +39,10 @@ keys/
 
 demo-check.png
 *.log
+
+# Local release and rehearsal outputs
+/frontend/.playwright-token
+/frontend/playwright-report/
+/frontend/test*.glb
+/backend/test_image.jpg
+/docs/DEMO_PREPARATION.md
