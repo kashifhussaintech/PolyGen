@@ -211,7 +211,6 @@ export default function FoundryAutomationStudio({ apiBase, projectId }: Props) {
     <section className="foundry-panel foundry-automation-panel">
       <div className="foundry-automation-heading">
         <div>
-          <span className="foundry-automation-kicker">POLYGEN AI AUTOMATION</span>
           <h2>Workflow Studio</h2>
           <p>Describe a workflow, review the AI-generated plan, then save and run approved steps.</p>
         </div>

@@ -8,7 +8,7 @@ import {
   signOut,
   type PolyGenUser,
 } from '../lib/auth'
-import { Cuboid } from 'lucide-react'
+import { AccountContext, Wordmark } from './Account'
 import './FoundryAuthGate.css'
 import { isAndroid, usbStudio } from '../apiBase'
 import { signIn, SignInError, usbReachable } from '../lib/studioLogin'
@@ -116,26 +116,21 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
   }
 
   if (checking) {
-    return <div className="foundry-auth-loading" role="status">Restoring secure Foundry session…</div>
+    return <div className="foundry-auth-loading" role="status">Signing in…</div>
   }
 
   if (user) {
     return (
-      <div className="foundry-auth-shell">
-        <div className="foundry-auth-toolbar">
-          <div><strong>{user.display_name}</strong><span>{user.email}</span></div>
-          <button type="button" onClick={() => void handleSignOut()} disabled={busy}>Sign out</button>
-        </div>
+      <AccountContext.Provider value={{ user, busy, signOut: handleSignOut }}>
         {children}
-      </div>
+      </AccountContext.Provider>
     )
   }
 
   return (
     <main className="foundry-auth-stage">
       <section className={usbStudio ? 'foundry-auth-card usb-login' : 'foundry-auth-card'} aria-labelledby="foundry-auth-title">
-        <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Cuboid aria-hidden="true" /></a>
-        <p className="foundry-auth-eyebrow">POLYGEN AI MODEL FOUNDRY</p>
+        <a href="/" aria-label="PolyGen home" className="foundry-auth-mark"><Wordmark /></a>
         <h2 id="foundry-auth-title">Sign in to your workspace</h2>
         {usbStudio && <UsbConnection apiBase={apiBase} busy={busy} />}
         {isAndroid && !usbStudio && <p className="server-choice">{new URL(apiBase).host}

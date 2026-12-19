@@ -64,6 +64,18 @@ test('image upload, GLB preview, controls and download with a local API fixture'
     }
   })
   await page.goto('/')
+  const preview = page.getByRole('region', { name: '3D preview' })
+  await expect(preview.getByText('Film camera')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Generate 3D asset' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Lamp', exact: true }).click()
+  await expect(page.getByLabel('Asset description')).toHaveValue(/table lamp/)
+  await expect(preview.getByText('Table lamp')).toBeVisible()
+  await page.getByRole('button', { name: 'Enlarge view' }).click()
+  await expect(page.getByRole('button', { name: 'Close enlarged view' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  expect(posts).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('button', { name: 'Image-to-3D', exact: true }).click({ timeout: 30000 })
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas')
@@ -85,7 +97,11 @@ test('image upload, GLB preview, controls and download with a local API fixture'
     await expect(control).toHaveAttribute('aria-pressed', 'true')
   }
   await page.getByRole('button', { name: 'Reset view' }).click()
+  await expect(preview.getByText('Fixture triangle')).toBeVisible()
   await page.locator('[data-tab="library"]').click()
+  await page.getByLabel('Search assets').fill('nonexistent')
+  await expect(page.getByText('No matching assets')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear filters' }).click()
   const pending = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download GLB' }).click()
   const download = await pending

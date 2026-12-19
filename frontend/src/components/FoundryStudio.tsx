@@ -509,9 +509,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
     <div className="content foundry-content">
       <section className="foundry-heading">
         <div>
-          <div className="eyebrow"><Database size={13} /> AI MODEL FOUNDRY</div>
-          <h1>AI Model <span>Foundry</span></h1>
-          <p>Manage models, training data, experiments and automations in one workspace.</p>
+          <h1>Model foundry</h1>
         </div>
         <button className="foundry-refresh" type="button" onClick={() => { void loadProjects(); if (projectId) void loadProjectData(projectId) }} disabled={loading || busy}>
           <RefreshCw size={15} /> Refresh
@@ -553,7 +551,7 @@ function FoundryWorkspace({ apiBase }: { apiBase: string }) {
         <div className="foundry-panel foundry-overview-panel">
           <div className="foundry-panel-title">
             <div className="foundry-icon"><Database size={17} /></div>
-            <div><h2>Workspace overview</h2><p>{selectedProject?.name ?? 'Select or create a project workspace'}</p></div>
+            <div><h2>Workspace overview</h2><p>{selectedProject?.name ?? 'Choose a workspace to see its activity'}</p></div>
           </div>
           <div className="foundry-stats">
             <div><strong>{datasets.length}</strong><span>Datasets</span></div>

@@ -5,7 +5,7 @@ export async function createPolyGenRenderer(
 ): Promise<THREE.WebGLRenderer> {
   if (props.compact || props.forceWebGL || !('gpu' in navigator)) {
     return new THREE.WebGLRenderer({
-      canvas: props.canvas, antialias: !props.compact, powerPreference: 'default'
+      canvas: props.canvas, alpha: true, antialias: true, powerPreference: 'default'
     })
   }
   try {
@@ -13,7 +13,7 @@ export async function createPolyGenRenderer(
 
     const renderer = new WebGPURenderer({
       canvas: props.canvas,
-      antialias: true,
+      alpha: true, antialias: true,
       powerPreference: 'low-power',
     } as never)
 
@@ -31,7 +31,7 @@ export async function createPolyGenRenderer(
 
     return new THREE.WebGLRenderer({
       canvas: props.canvas,
-      antialias: true,
+      alpha: true, antialias: true,
       powerPreference: 'low-power',
     })
   }
