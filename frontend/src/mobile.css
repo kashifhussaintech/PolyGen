@@ -9,23 +9,60 @@
   .app-shell .sidebar {
     position:fixed;z-index:20;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(3,1fr);
     min-height:0;width:100%;padding:6px 10px calc(6px + env(safe-area-inset-bottom));
-    background:#101421;border-top:1px solid #32384c;border-right:none
+    gap:4px;background:#0d1c1f;border-top:1px solid #37534c;border-right:none
   }
   .app-shell .sidebar > :not([data-tab]),.app-shell .sidebar .wide-label,.sidebar .nav-count,.sidebar .nav-shortcut {display:none}
   .sidebar button.nav-item[data-tab] {
     display:flex;flex-direction:column;align-items:center;justify-content:center;
-    min-height:52px;font:600 12px/1.2 system-ui;color:#b1b9ce;margin:0;padding:2px;gap:4px
+    min-height:52px;font:600 12px/1.2 system-ui;border:0;border-radius:10px;background:transparent;color:#bad0c9;margin:0;padding:2px;gap:4px
   }
   .sidebar .small-label {display:inline}
-  .sidebar button.nav-item[data-tab].active {color:#dfd5ff;background:#302953}
-  .sidebar button.nav-item[data-tab] svg {width:19px;height:19px}
+  .sidebar button.nav-item[data-tab].active {color:#e5fff0;background:#284c40}
+  .sidebar button.nav-item[data-tab] svg {width:19px;height:19px;color:inherit}
   .app-shell .notice {bottom:calc(72px + env(safe-area-inset-bottom));font-size:12px}
   .main .content {padding:18px 14px;min-width:0;overflow-wrap:anywhere}
   .main .studio-grid,.main .right-column,.main .foundry-workspace-grid {grid-template-columns:minmax(0,1fr)}
   .main .studio-grid > *, .main .right-column > *, .main .foundry-heading > *, .foundry-content input, .foundry-field {min-width:0;max-width:100%}
   .main .topbar {height:46px;min-height:46px;padding:0 14px}
   .main .top-avatar,.main .breadcrumbs>span,.main .breadcrumbs>b,.main .heading-chip {display:none}
-  .main .api-status {font-size:11px}
+  .main .breadcrumbs {display:none}
+  .main .top-actions,.main .prompt-footer {display:flex;align-items:center;justify-content:space-between}
+  .main .api-status {display:flex;align-items:center;gap:7px;font-size:12px}
+  .main .api-status i {width:7px;height:7px;background:currentColor;border-radius:50%}
+  .main .api-status.online i {background:#8ce5bc}
+  .main .api-status.offline i {background:#ffb4a8}
+  .main :is(.icon-button,.text-button,.subtle-button,.notice button) {
+    min-width:44px;min-height:44px;border:0;background:transparent;color:#c0e6d5
+  }
+  .main .prompt-panel .panel-heading {display:flex;align-items:flex-start;gap:10px;margin-bottom:14px}
+  .main .prompt-panel .panel-heading h2 {margin:0 0 4px}
+  .main .prompt-panel .panel-heading p {margin:0}
+  .main :is(.step-icon,.library-empty .empty-icon) {
+    width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:10px
+  }
+  .main .prompt-panel textarea {
+    display:block;box-sizing:border-box;width:100%;min-height:120px;padding:12px;resize:vertical;border-width:1px
+  }
+  .main .example-list {display:grid;gap:8px;margin:8px 0 16px}
+  .main .example-list button {
+    display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;
+    min-height:44px;border:1px solid var(--border-subtle)
+  }
+  .main .example-list button svg {flex:none}
+  .main :is(.generate-button,.secondary-button,.asset-download) {
+    display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;
+    border:0;border-radius:10px;padding:8px 12px
+  }
+  .main :is(.secondary-button,.asset-download) {background:#284c40;color:#e5fff0}
+  .main .asset-open {background:transparent;color:inherit;border:0}
+  .main .search-box {display:flex;align-items:center;gap:8px}
+  .main .search-box input {background:transparent;color:inherit;border:0;width:100%}
+  .main .search-box input::placeholder {color:#a5bcb5}
+  .main .library-heading {margin-bottom:16px}
+  .main .library-filters .library-filter {justify-content:stretch}
+  .main .library-empty {text-align:center}
+  .main .library-empty .empty-icon {margin:auto}
+  .main .footer {display:flex;justify-content:center;padding:12px 14px}
   .main .page-heading h1, .main .foundry-heading h1 {font:700 29px/1.1 system-ui;letter-spacing:-1px}
   .main .page-heading p,.main .foundry-heading p,.main .job-info small,.main .gpu-diagnostics-grid small {font-size:12px}
   .main .scene-inspector button {min-height:38px;font-size:12px}
@@ -39,7 +76,7 @@
   .main .footer {flex-wrap:wrap;gap:10px}
 }
 .server-choice {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:#a7efd5;overflow-wrap:anywhere}
-.server-choice button {color:#d8d0ff;border:1px solid #63568e;border-radius:9px;background:#201c34;padding:11px}
+.server-choice button {color:#e5fff0;border:1px solid #54786a;border-radius:9px;background:#214038;min-height:44px;padding:11px}
 @media(max-width:760px) {
  .main .library-toolbar {align-items:stretch;height:auto}
  .main .library-filters {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:10px}
