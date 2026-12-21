@@ -35,6 +35,11 @@ jobs:
         working-directory: frontend
       - run: npm test
         working-directory: frontend
+      - run: npx --no-install playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npx --no-install playwright test tests/demo.spec.ts --reporter=line --retries=0
+        working-directory: frontend
+        timeout-minutes: 8
 
   worker:
     runs-on: ubuntu-latest

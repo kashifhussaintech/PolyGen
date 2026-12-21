@@ -14,7 +14,8 @@ from app.api.routes import router
 from app.api.auth_routes import router as auth_router
 from app.api.tenancy_routes import router as tenancy_router
 from app.api.automation_routes import router as automation_router
-from app.core.config import CORS_ORIGINS
+from app.core.config import CORS_ORIGINS, DATABASE_PATH, STORAGE_DIR
+from app.operations import ready
 
 # Request size limit (10 MB for JSON, 11 MB for multipart with image)
 MAX_REQUEST_SIZE = 11 * 1024 * 1024
@@ -174,6 +175,16 @@ async def private_validation(request, exc):
     if request.url.path.rstrip("/") == "/api/auth/login":
         return JSONResponse({"detail": "Invalid sign-in fields."}, status_code=422)
     return await request_validation_exception_handler(request, exc)
+
+
+@app.get("/api/ready")
+def readiness():
+    available = ready(DATABASE_PATH, STORAGE_DIR)
+    return JSONResponse(
+        {"status": "ready" if available else "unavailable"},
+        status_code=200 if available else 503,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/")

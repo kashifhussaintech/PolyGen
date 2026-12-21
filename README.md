@@ -13,6 +13,8 @@ PolyGen is a modular text-to-3D workspace. It runs the UI/API and metadata on th
 
 [Enroll the owner locally](docs/OWNER.md) before signing in. Studio and the [separate website](site/README.md) require an owner password and a fresh authenticator code. Previous tokens and public registration are disabled. Keep the API local and protect the database and backups.
 
+For Docker startup, readiness checks, backup commands and restore drills, see [Private pilot operations](docs/PRIVATE_PILOT.md).
+
 ## Local setup
 Backend: `cd backend; py -3.11 -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r requirements.txt; python -m app.owner; uvicorn app.main:app --reload --host 127.0.0.1 --port 8000`
 Frontend in a second terminal: `cd frontend; npm install; npm run dev`
