@@ -63,6 +63,21 @@ const tabs = [
   { key: 'foundry', title: 'Foundry', icon: Layers3 },
 ] as const
 
+type StudioTab = (typeof tabs)[number]['key']
+
+function currentTab(): StudioTab {
+  return tabs.find(({ key }) => window.location.hash === '#' + key)?.key ?? 'create'
+}
+
+function navigateTo(next: StudioTab) {
+  const url = new URL(window.location.href)
+  url.hash = next === 'create' ? '' : next
+  if (url.href === window.location.href) return
+  // Android Back returns to Create without replaying tab visits.
+  if (isAndroid) window.history.replaceState(window.history.state, '', url)
+  else window.history.pushState(window.history.state, '', url)
+}
+
 const jobLabels: Record<Job['status'], string> = {
   queued: 'Queued',
   running: 'Running',
@@ -101,9 +116,24 @@ export default function App() {
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-  const [tab, setTab] = useState<'create' | 'library' | 'foundry'>(
-    window.location.hash === '#foundry' ? 'foundry' : 'create',
-  )
+  const [tab, setTab] = useState<StudioTab>(currentTab)
+  function switchTab(next: StudioTab) {
+    setExpanded(false)
+    setTab(next)
+    navigateTo(next)
+  }
+  useEffect(() => {
+    const restore = () => {
+      setExpanded(false)
+      setTab(currentTab())
+    }
+    window.addEventListener('popstate', restore)
+    window.addEventListener('hashchange', restore)
+    return () => {
+      window.removeEventListener('popstate', restore)
+      window.removeEventListener('hashchange', restore)
+    }
+  }, [])
   const [sample, setSample] = useState<Sample>('camera')
   const [showSample, setShowSample] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -203,7 +233,7 @@ export default function App() {
         return
       }
       if (tab !== 'create') {
-        setTab('create')
+        switchTab('create')
         return
       }
       if (canGoBack) {
@@ -363,7 +393,7 @@ export default function App() {
   function openAsset(id: string) {
     setSelectedAssetId(id)
     setShowSample(false)
-    setTab('create')
+    switchTab('create')
     window.scrollTo(0, 0)
   }
   const online = health === 'online'
@@ -373,7 +403,7 @@ export default function App() {
   return (
     <div className="app-shell" data-expanded={expanded}>
       <header className="topbar">
-        <button className="brand" aria-label="PolyGen home" onClick={() => setTab('create')}>
+        <button className="brand" aria-label="PolyGen home" onClick={() => switchTab('create')}>
           <Wordmark />
         </button>
         <nav className="studio-nav" aria-label="Workspace">
@@ -382,7 +412,7 @@ export default function App() {
               key={key}
               data-tab={key}
               aria-current={tab === key ? 'page' : undefined}
-              onClick={() => setTab(key)}
+              onClick={() => switchTab(key)}
             >
               <Icon size={19} aria-hidden="true" />
               {title}
@@ -670,7 +700,7 @@ export default function App() {
             <div className="library-heading">
               <h1>Asset library</h1>
               {assets.length > 0 && (
-                <button className="secondary-button" onClick={() => setTab('create')}>
+                <button className="secondary-button" onClick={() => switchTab('create')}>
                   <Plus size={16} />
                   New model
                 </button>
@@ -734,7 +764,7 @@ export default function App() {
                   </div>
                   <h3>No saved models</h3>
                   <p>Completed models appear here for preview and download.</p>
-                  <button className="secondary-button" onClick={() => setTab('create')}>
+                  <button className="secondary-button" onClick={() => switchTab('create')}>
                     <Plus size={16} /> Create a model
                   </button>
                 </div>
