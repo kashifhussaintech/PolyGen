@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from app.core.config import DATABASE_PATH
-from app.core.sqlite import connect_database
+from app.core.sqlite import connect_database, ensure_columns
 
 
 def _connect():
@@ -14,21 +14,20 @@ def _connect():
         input_type TEXT NOT NULL DEFAULT 'text', image_filename TEXT,
         image_content_type TEXT, image_size_bytes INTEGER, user_id TEXT
     )""")
-    # Upgrade databases created by the first scaffold without losing existing rows.
-    cols = {row[1] for row in con.execute("PRAGMA table_info(jobs)").fetchall()}
-    for name, definition in [
-        ("request_digest", "TEXT"),
-        ("updated_at", "TEXT"),
-        ("asset_id", "TEXT"),
-        ("error", "TEXT"),
-        ("input_type", "TEXT NOT NULL DEFAULT 'text'"),
-        ("image_filename", "TEXT"),
-        ("image_content_type", "TEXT"),
-        ("image_size_bytes", "INTEGER"),
-        ("user_id", "TEXT"),
-    ]:
-        if name not in cols:
-            con.execute(f"ALTER TABLE jobs ADD COLUMN {name} {definition}")
+    # Upgrade databases created by the first scaffold without losing existing
+    # rows. ensure_columns rechecks under SQLite's write lock, so concurrent
+    # first requests cannot race into "duplicate column name" errors.
+    ensure_columns(con, "jobs", {
+        "request_digest": "TEXT",
+        "updated_at": "TEXT",
+        "asset_id": "TEXT",
+        "error": "TEXT",
+        "input_type": "TEXT NOT NULL DEFAULT 'text'",
+        "image_filename": "TEXT",
+        "image_content_type": "TEXT",
+        "image_size_bytes": "INTEGER",
+        "user_id": "TEXT",
+    })
     con.execute("CREATE INDEX IF NOT EXISTS jobs_recent ON jobs(created_at DESC)")
     con.execute("CREATE INDEX IF NOT EXISTS jobs_queued ON jobs(created_at) WHERE status='queued'")
     con.execute("CREATE INDEX IF NOT EXISTS jobs_user ON jobs(user_id, created_at DESC)")

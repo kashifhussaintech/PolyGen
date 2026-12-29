@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timezone
 
 from app.core.config import DATABASE_PATH
-from app.core.sqlite import connect_database
+from app.core.sqlite import connect_database, ensure_columns
 
 
 def _ensure_assets_table(con):
@@ -21,18 +21,12 @@ def _ensure_assets_table(con):
     """)
 
     con.execute("CREATE INDEX IF NOT EXISTS assets_recent ON assets(created_at DESC)")
-    columns = {
-        row[1] for row in con.execute("PRAGMA table_info(assets)").fetchall()
-    }
-
-    if "mesh_validation" not in columns:
-        con.execute("ALTER TABLE assets ADD COLUMN mesh_validation TEXT")
-
-    if "quality_report" not in columns:
-        con.execute("ALTER TABLE assets ADD COLUMN quality_report TEXT")
-
-    if "user_id" not in columns:
-        con.execute("ALTER TABLE assets ADD COLUMN user_id TEXT")
+    # Rechecked under SQLite's write lock; safe under concurrent first use.
+    ensure_columns(con, "assets", {
+        "mesh_validation": "TEXT",
+        "quality_report": "TEXT",
+        "user_id": "TEXT",
+    })
 
     con.execute("CREATE INDEX IF NOT EXISTS assets_user ON assets(user_id, created_at DESC)")
 
