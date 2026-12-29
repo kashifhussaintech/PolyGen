@@ -1,4 +1,5 @@
 ﻿import tempfile
+import time
 import uuid
 from pathlib import Path
 
@@ -77,7 +78,6 @@ def generate(prompt: str) -> str:
     return _export_mesh_glb(mesh, "The model produced an empty mesh. Try a more concrete prompt.")
 
 
-@spaces.GPU(duration=180)
 def generate_from_image(image_path: str) -> str:
     """Generate a GLB 3D asset from an uploaded reference image using Shap-E image300M."""
     if not image_path:
@@ -93,15 +93,30 @@ def generate_from_image(image_path: str) -> str:
     except Exception as exc:
         raise gr.Error(f"Could not decode the reference image: {type(exc).__name__}") from exc
 
-    with torch.inference_mode():
-        latents = sample_latents(
-            batch_size=1, model=IMAGE_MODEL, diffusion=DIFFUSION, guidance_scale=3.0,
-            model_kwargs={"images": [image]}, progress=False, clip_denoised=True,
-            use_fp16=True, use_karras=True, karras_steps=64, sigma_min=1e-3,
-            sigma_max=160, s_churn=0,
-        )
-        mesh = decode_latent_mesh(XM, latents[0]).tri_mesh()
+    mesh = _image_mesh(image)
     return _export_mesh_glb(mesh, "The model produced an empty mesh. Try a clearer subject image.")
+
+
+@spaces.GPU(duration=120)
+def _image_mesh(image):
+    # tri_mesh() copies decoded tensors to CPU before returning to Gradio.
+    cuda = DEVICE.type == "cuda"
+    if cuda:
+        torch.cuda.reset_peak_memory_stats(DEVICE)
+    started = time.perf_counter()
+    try:
+        with torch.inference_mode():
+            latents = sample_latents(
+                batch_size=1, model=IMAGE_MODEL, diffusion=DIFFUSION, guidance_scale=3.0,
+                model_kwargs={"images": [image]}, progress=False, clip_denoised=True,
+                use_fp16=True, use_karras=True, karras_steps=48, sigma_min=1e-3,
+                sigma_max=160, s_churn=0,
+            )
+            return decode_latent_mesh(XM, latents[0]).tri_mesh()
+    finally:
+        elapsed = time.perf_counter() - started
+        peak = torch.cuda.max_memory_allocated(DEVICE) if cuda else None
+        print(f"image steps=48 inference_s={elapsed:.3f} peak_cuda_allocated_bytes={peak}", flush=True)
 
 
 with gr.Blocks(title="PolyGen GPU Worker") as demo:

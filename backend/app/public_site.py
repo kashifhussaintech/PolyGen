@@ -83,7 +83,7 @@ async def protect(request: Request, call_next):
         "base-uri 'none'; form-action 'self'; connect-src 'self'; style-src 'self'" + style)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["X-Robots-Tag"] = "noindex, nofollow"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = "same-origin" if path == "/owner/login" else "no-referrer"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     return response

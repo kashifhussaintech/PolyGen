@@ -11,5 +11,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ModelExport.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        if (BuildConfig.DEBUG) {
+            android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+        }
     }
 }

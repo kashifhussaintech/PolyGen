@@ -4,6 +4,7 @@ export type Job = { id: string; prompt: string; status: 'queued'|'running'|'succ
 
 export type MeshValidation = {
   valid: boolean
+  warnings?: string[]
   mesh_count: number
   vertex_count: number
   face_count: number

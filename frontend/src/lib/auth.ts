@@ -48,6 +48,7 @@ export async function authenticatedFetch(input: RequestInfo | URL, init: Request
 export async function loadCurrentUser(apiBase: string): Promise<PolyGenUser | null> {
   if (!readSession()) return null
   const response = await authenticatedFetch(apiBase + '/auth/me', {}, apiBase)
+  if (!response.ok && response.status !== 401) throw new Error('Studio temporarily unavailable')
   return response.ok ? response.json() : null
 }
 export async function signOut(apiBase: string) {

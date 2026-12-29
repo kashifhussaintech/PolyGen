@@ -78,8 +78,10 @@ class HuggingFaceSpaceProvider:
             except Exception as exc:
                 last_exc = exc
                 error_msg = str(exc).lower()
-                # Retry on timeout, quota, or connection errors
-                if any(kw in error_msg for kw in ("timeout", "quota", "capacity", "connection", "unavailable", "503", "504")):
+                # Retrying cannot change the account quota or GPU reservation.
+                if "quota" in error_msg or "duration" in error_msg:
+                    raise
+                if any(kw in error_msg for kw in ("capacity unavailable", "no gpu capacity")):
                     if attempt < self._MAX_RETRIES:
                         time.sleep(self._RETRY_DELAY_SECONDS * (attempt + 1))
                         # Reset client on retry to get fresh connection
@@ -114,10 +116,8 @@ class HuggingFaceSpaceProvider:
         if cached:
             return cached
 
-        client = self._get_client()
-
         def _predict():
-            return client.predict(prompt, api_name=HF_API_NAME)
+            return self._get_client().predict(prompt, api_name=HF_API_NAME)
 
         result = self._call_with_retry(_predict)
         result_path = self._resolve_generated_file(result)
@@ -140,10 +140,8 @@ class HuggingFaceSpaceProvider:
         except ImportError as exc:
             raise RuntimeError("Install gradio_client to upload images to the GPU Space") from exc
 
-        client = self._get_client()
-
         def _predict():
-            return client.predict(handle_file(str(source)), api_name=HF_IMAGE_API_NAME)
+            return self._get_client().predict(handle_file(str(source)), api_name=HF_IMAGE_API_NAME)
 
         result = self._call_with_retry(_predict)
         result_path = self._resolve_generated_file(result)

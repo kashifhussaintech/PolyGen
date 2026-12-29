@@ -64,7 +64,12 @@ def validate_image_bytes(data: bytes) -> tuple[str, str]:
                     "Image dimensions are too large. Use an image under 40 megapixels.",
                     status_code=413,
                 )
+            if getattr(image, "is_animated", False):
+                raise ImageValidationError("Use a single still image.")
             image.verify()
+        # verify() alone can accept truncated JPEG pixel data.
+        with Image.open(BytesIO(data)) as decoded:
+            decoded.load()
     except ImageValidationError:
         raise
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError, SyntaxError, ValueError, EOFError) as exc:

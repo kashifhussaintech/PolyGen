@@ -1,6 +1,7 @@
 """Local owner enrollment and server-side sessions. No HTTP enrollment or recovery."""
 import getpass
 import hashlib
+import os
 import secrets
 import sys
 import time
@@ -18,7 +19,7 @@ class Credentials(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=5, max_length=254)
     password: SecretStr = Field(min_length=1, max_length=256)
-    code: str = Field(pattern=r"^[0-9]{6}$")
+    code: str = Field(default="", pattern=r"^([0-9]{6})?$")
 
 
 def schema(db):
@@ -27,6 +28,11 @@ def schema(db):
         user_id TEXT UNIQUE NOT NULL, seed TEXT NOT NULL, last_step INTEGER NOT NULL)""")
     db.execute("""CREATE TABLE IF NOT EXISTS pg_owner_sessions (
         audience TEXT PRIMARY KEY, user_id TEXT NOT NULL, digest TEXT NOT NULL,
+        expires INTEGER NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pg_demo_users (
+        user_id TEXT PRIMARY KEY)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS pg_demo_sessions (
+        digest TEXT PRIMARY KEY, user_id TEXT NOT NULL, audience TEXT NOT NULL,
         expires INTEGER NOT NULL)""")
 
 
@@ -73,6 +79,24 @@ def login(credentials: Credentials, request: Request, audience: str):
     denied = HTTPException(401, "Sign-in failed. Check your credentials and use a fresh code.")
     with auth._connection() as db:
         schema(db)
+        if audience == "studio" and not credentials.code and os.getenv("POLYGEN_DEMO_AUTH", "").strip().lower() == "true":
+            demo_row = db.execute(
+                """SELECT u.* FROM pg_demo_users d JOIN auth_users u
+                   ON d.user_id=u.id WHERE NOT EXISTS (SELECT 1 FROM pg_owner WHERE user_id=u.id) AND lower(u.email)=? AND u.status='active'""",
+                (credentials.email.strip().lower(),),
+            ).fetchone()
+            if not demo_row or not auth._verify_password(
+                credentials.password.get_secret_value(), demo_row["password_hash"]
+            ):
+                raise denied
+            token = secrets.token_urlsafe(48)
+            db.execute(
+                "INSERT OR REPLACE INTO pg_demo_sessions VALUES(?,?,?,?)",
+                (digest(token), demo_row["id"], audience, int(time.time()) + TTL),
+            )
+            return token, auth._safe_user(demo_row)
+        if not credentials.code:
+            raise denied
         row = db.execute("""SELECT u.*,o.seed FROM pg_owner o JOIN auth_users u
                             ON o.user_id=u.id WHERE u.status='active'""").fetchone()
         if not row or not auth._verify_password(credentials.password.get_secret_value(), row["password_hash"]):
@@ -100,6 +124,11 @@ def resolve(token, audience):
             JOIN pg_owner o ON s.user_id=o.user_id JOIN auth_users u ON o.user_id=u.id
             WHERE s.digest=? AND s.audience=? AND s.expires>? AND u.status='active'""",
             (digest(token), audience, int(time.time()))).fetchone()
+        if audience == "studio" and not row and os.getenv("POLYGEN_DEMO_AUTH", "").strip().lower() == "true":
+            row = db.execute("""SELECT u.* FROM pg_demo_sessions s
+                JOIN pg_demo_users d ON s.user_id=d.user_id JOIN auth_users u ON d.user_id=u.id
+                WHERE NOT EXISTS (SELECT 1 FROM pg_owner WHERE user_id=u.id) AND s.digest=? AND s.audience=? AND s.expires>? AND u.status='active'""",
+                (digest(token), audience, int(time.time()))).fetchone()
         return auth._safe_user(row)
 
 
@@ -107,6 +136,7 @@ def revoke(token):
     with auth._connection() as db:
         schema(db)
         db.execute("DELETE FROM pg_owner_sessions WHERE digest=?", (digest(token),))
+        db.execute("DELETE FROM pg_demo_sessions WHERE digest=?", (digest(token),))
 
 
 def setup():

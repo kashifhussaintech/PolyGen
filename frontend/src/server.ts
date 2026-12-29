@@ -1,10 +1,22 @@
 export const SERVER_KEY = 'polygen.server.v1'
+export const allowLocalhostServer = import.meta.env.VITE_POLYGEN_ALLOW_LOCALHOST === '1'
+
+function isLoopbackHost(hostname: string) {
+  return hostname === '127.0.0.1' || hostname === 'localhost'
+}
 
 export function privateApi(value: string) {
   const url = new URL(value.trim())
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+  const allowedProtocol =
+    url.protocol === 'https:' ||
+    (allowLocalhostServer && url.protocol === 'http:' && isLoopbackHost(url.hostname))
+  if (!allowedProtocol || url.username || url.password || url.search || url.hash ||
     !['/', '/api', '/api/'].includes(url.pathname)) {
-    throw new Error('Use an HTTPS server address without credentials, queries or extra paths.')
+    throw new Error(
+      allowLocalhostServer
+        ? 'Use an HTTPS address, or http://127.0.0.1:<port> for local USB debugging.'
+        : 'Use an HTTPS server address without credentials, queries or extra paths.',
+    )
   }
   return url.origin + '/api'
 }

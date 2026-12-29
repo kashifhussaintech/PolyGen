@@ -30,7 +30,7 @@ def _load_meshes(path: Path) -> list[trimesh.Trimesh]:
         meshes = [loaded]
     elif isinstance(loaded, trimesh.Scene):
         meshes = [
-            geometry for geometry in loaded.geometry.values()
+            geometry for geometry in loaded.dump()
             if isinstance(geometry, trimesh.Trimesh) and not geometry.is_empty
         ]
     else:

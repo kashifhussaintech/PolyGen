@@ -46,3 +46,7 @@ demo-check.png
 /frontend/test*.glb
 /backend/test_image.jpg
 /docs/DEMO_PREPARATION.md
+
+# Local release artifacts and security reports
+/polygen.zip
+/gitleaks-report*.json

@@ -12,7 +12,7 @@ import {
 } from '@react-three/drei'
 
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { Group } from 'three'
+import { Mesh, MeshStandardMaterial, TOUCH, Vector3, type Group } from 'three'
 
 function PlaceholderModel({ wireframe = false }) {
   return (
@@ -55,9 +55,10 @@ function disposeScene(scene: Group) {
   })
 }
 
-function GeneratedModel({ url, wireframe, onProgress, onError, onReady }: {
+function GeneratedModel({ url, wireframe, clay, onProgress, onError, onReady }: {
   url: string
   wireframe: boolean
+  clay: boolean
   onProgress: (percent: number | null) => void
   onError: () => void
   onReady: () => void
@@ -81,6 +82,18 @@ function GeneratedModel({ url, wireframe, onProgress, onError, onReady }: {
     }
   }, [url, onProgress, onReady, onError])
 
+  useEffect(() => {
+    if (!scene || !clay) return
+    const neutral = new MeshStandardMaterial({ color: '#e5d6c2', roughness: .76 })
+    const restore: Array<() => void> = []
+    scene.traverse(object => {
+      if (!(object instanceof Mesh)) return
+      const original = object.material
+      restore.push(() => { object.material = original })
+      object.material = neutral
+    })
+    return () => { restore.forEach(fn => fn()); neutral.dispose() }
+  }, [scene, clay])
   const invalidate = useThree(state => state.invalidate)
   useEffect(() => {
     if (!scene) return
@@ -95,7 +108,7 @@ function GeneratedModel({ url, wireframe, onProgress, onError, onReady }: {
       })
     })
     invalidate()
-  }, [scene, wireframe, invalidate])
+  }, [scene, wireframe, clay, invalidate])
 
   if (!scene) return null
   return <Bounds fit clip observe margin={1.3}><Center><primitive object={scene} /></Center></Bounds>
@@ -117,6 +130,29 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
   const controls = useRef<OrbitControlsType>(null)
 
   const [wireframe, setWireframe] = useState(false)
+  const [clay, setClay] = useState(false)
+  const [grid, setGrid] = useState(true)
+  const [axes, setAxes] = useState(false)
+  const [light, setLight] = useState(2.2)
+  const [tools, setTools] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [paused, setPaused] = useState(document.hidden)
+  const snapshot = useRef<() => void>(() => {})
+  const started = useRef(0)
+  const [elapsed, setElapsed] = useState<number>()
+  useEffect(() => {
+    const visibility = () => setPaused(document.hidden)
+    const close = () => { setExpanded(false); setTools(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    window.addEventListener('keydown', key)
+    window.addEventListener('close-viewer', close)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('close-viewer', close)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [])
   const [forceWebGL, setForceWebGL] = useState(false)
   const [rendererBackend, setRendererBackend] = useState<
     'webgpu' | 'webgl' | 'unknown'
@@ -126,24 +162,37 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
   const [status, setStatus] = useState<'loading' | 'failed' | 'ready'>('loading')
   const [progress, setProgress] = useState<number | null>(null)
   const onProgress = useCallback((value: number | null) => {
+    if (value === null) started.current = performance.now()
     setStatus('loading')
     setProgress(value)
   }, [])
   const onError = useCallback(() => setStatus('failed'), [])
-  const onReady = useCallback(() => setStatus('ready'), [])
+  const onReady = useCallback(() => { setStatus('ready'); setElapsed(Math.round(performance.now() - started.current)) }, [])
 
+  const fittedDistance = useRef<number | undefined>(undefined)
+  useEffect(() => { fittedDistance.current = undefined }, [modelUrl, expanded])
   function resetCamera() {
-    controls.current?.reset()
+    orient(3.2, 2.4, 4.2, fittedDistance.current)
+  }
+
+  function orient(x: number, y: number, z: number, fitted?: number) {
+    const orbit = controls.current
+    if (!orbit) return
+    const camera = orbit.object
+    const radius = fitted ?? orbit.getDistance()
+    orbit.target.set(0, 0, 0)
+    camera.position.copy(new Vector3(x, y, z).setLength(radius))
+    orbit.update()
   }
 
   return (
     <>
-      <div className="scene-stage" data-model-state={modelUrl ? status : 'placeholder'}>
+      <div className={'scene-stage' + (expanded ? ' expanded' : '')} data-model-state={modelUrl ? status : 'placeholder'}>
         <Canvas
           key={forceWebGL ? 'webgl' : 'auto'}
           camera={{ position: [3.2, 2.4, 4.2], fov: 42 }}
-          frameloop="demand"
-          dpr={[1, compact ? 1.15 : 1.5]}
+          frameloop={paused ? 'never' : 'demand'}
+          dpr={[1, compact ? 1 : 1.5]}
           performance={{ min: 0.72, debounce: 180 }}
           gl={(props) =>
             createPolyGenRenderer({
@@ -153,17 +202,24 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
               onDeviceLost: () => setForceWebGL(true),
             })
           }
-          onCreated={({ gl }) =>
+          onCreated={({ gl, scene, camera }) => {
             setRendererBackend(getRendererBackend(gl))
-          }
+            snapshot.current = () => {
+              gl.render(scene, camera)
+              const link = document.createElement('a')
+              link.download = 'PolyGen-view.png'
+              link.href = gl.domElement.toDataURL('image/png')
+              link.click()
+            }
+          }}
         >
-          <color attach="background" args={['#0b1b1c']} />
+          <color attach="background" args={['#241b1d']} />
 
           <ambientLight intensity={0.8} />
 
           <directionalLight
             position={[4, 6, 5]}
-            intensity={2.2}
+            intensity={light}
           />
 
           <directionalLight
@@ -177,7 +233,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
           <Suspense fallback={<PlaceholderModel />}>
             {modelUrl ? (
               <GeneratedModel key={JSON.stringify([modelUrl, retryCount])}
-                url={modelUrl} wireframe={wireframe}
+                url={modelUrl} clay={clay} wireframe={wireframe}
                 onProgress={onProgress} onError={onError} onReady={onReady} />
             ) : (
               <PlaceholderModel wireframe={wireframe} />
@@ -185,13 +241,16 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
             {!compact && <GroundShadow key={modelUrl ?? 'base'} />}
           </Suspense>
 
-          <gridHelper
-            args={[10, 20, '#34534b', '#18322e']}
+          {axes && <axesHelper args={[2]} />}
+          {grid && <gridHelper
+            args={[10, 20, '#805a57', '#473638']}
             position={[0, -1.15, 0]}
-          />
+          />}
 
           <OrbitControls
+            touches={{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }}
             ref={controls}
+            onStart={() => { fittedDistance.current ??= controls.current?.getDistance() }}
             regress
             makeDefault
             enableDamping
@@ -216,9 +275,9 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
         <div className="scene-inspector">
           <button
             type="button"
-            className={!wireframe ? 'selected' : ''}
-            onClick={() => setWireframe(false)}
-            aria-pressed={!wireframe}
+            className={!wireframe && !clay ? 'selected' : ''}
+            onClick={() => { setClay(false); setWireframe(false) }}
+            aria-pressed={!wireframe && !clay}
             title="Solid view"
           >
             Solid
@@ -227,7 +286,7 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
           <button
             type="button"
             className={wireframe ? 'selected' : ''}
-            onClick={() => setWireframe(true)}
+            onClick={() => { setClay(false); setWireframe(true) }}
             aria-pressed={wireframe}
             title="Wireframe view"
           >
@@ -241,6 +300,20 @@ function Scene({ modelUrl }: { modelUrl?: string }) {
           >
             Reset view
           </button>
+          <button aria-expanded={tools} onClick={() => setTools(!tools)}>Tools</button>
+          {tools && <div className="inspect-tools">
+            <button aria-pressed={clay} onClick={() => { setWireframe(false); setClay(!clay) }}>{clay ? 'Original material' : 'Clay material'}</button>
+            <button onClick={() => orient(0,0,1)}>Front</button>
+            <button onClick={() => orient(1,0,0)}>Side</button>
+            <button onClick={() => orient(0,1,.0001)}>Top</button>
+            <button onClick={resetCamera}>Perspective</button>
+            <button aria-pressed={grid} onClick={() => setGrid(!grid)}>Grid</button>
+            <button aria-pressed={axes} onClick={() => setAxes(!axes)}>Axes</button>
+            <button onClick={() => setExpanded(!expanded)}>{expanded ? 'Exit fullscreen' : 'Fullscreen'}</button>
+            <button onClick={() => snapshot.current()}>Save PNG</button>
+            <label>Light <input type="range" min="0" max="5" step=".1" value={light} onChange={e => setLight(+e.target.value)} /></label>
+            {modelUrl && status === 'ready' && <small>Parsed in {elapsed} ms</small>}
+          </div>}
         </div>
       </div>
 

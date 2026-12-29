@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, PropsWithChildren } from 'react'
 import {
   clearSession,
@@ -64,23 +64,36 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
+  const demo = import.meta.env.VITE_POLYGEN_DEMO_AUTH === '1' && !isAndroid
   const [checking, setChecking] = useState(true)
+  const signingIn = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    const remove = onSignOut(() => setUser(null))
-    loadCurrentUser(apiBase).then(next => {
-      if (active) setUser(next)
-    }).catch(() => {if(active) clearSession()}).finally(() => {if(active) setChecking(false)})
-    return () => { active = false; remove() }
+    const remove = onSignOut(() => { window.clearTimeout(retry); setUser(null) })
+    let retry: number | undefined
+    async function restore() {
+      try {
+        const next = await loadCurrentUser(apiBase)
+        if (active) { setUser(next); setError('') }
+      } catch {
+        if (active) {
+          setError('Cannot reach Studio. Retrying your session in 5 seconds.')
+          retry = window.setTimeout(restore, 5000)
+        }
+      } finally { if (active) setChecking(false) }
+    }
+    void restore()
+    return () => { active = false; window.clearTimeout(retry); remove() }
   }, [apiBase])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || signingIn.current) return
     const form = event.currentTarget
     const body = JSON.stringify(Object.fromEntries(new FormData(form)))
+    signingIn.current = true
     setBusy(true)
     setError('')
     try {
@@ -97,6 +110,7 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
       setCode('')
       setError(cause instanceof SignInError ? cause.message : 'Unable to sign in. Reopen PolyGen and try again.')
     } finally {
+      signingIn.current = false
       setBusy(false)
     }
   }
@@ -160,7 +174,18 @@ export default function FoundryAuthGate({apiBase, children}: PropsWithChildren<{
           </label>
           <label>
             <span>Authenticator code</span>
-            <input type="text" name="code" inputMode="numeric" value={code} onChange={event => setCode(event.target.value)} autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="6-digit code" required />
+            <input
+              type="text"
+              name="code"
+              inputMode="numeric"
+              value={code}
+              onChange={event => setCode(event.target.value)}
+              autoComplete="one-time-code"
+              pattern={demo ? '([0-9]{6})?' : '[0-9]{6}'}
+              maxLength={6}
+              placeholder={demo ? 'Optional for local demo' : '6-digit code'}
+              required={!demo}
+            />
           </label>
           <button type="submit" disabled={busy}>{busy ? 'Please wait…' : 'Sign in'}</button>
         </form>

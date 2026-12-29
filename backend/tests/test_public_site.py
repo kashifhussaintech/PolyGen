@@ -97,6 +97,8 @@ def test_browser_origin_and_login_style(client, monkeypatch):
     import base64
     monkeypatch.setenv("SITE_ORIGIN", "https://testserver")
     page = client.get("/owner/login")
+    assert page.headers["referrer-policy"] == "same-origin"
+    assert client.get("/healthz").headers["referrer-policy"] == "no-referrer"
     style = page.text.split("<style>", 1)[1].split("</style>", 1)[0]
     digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
     policy = page.headers["content-security-policy"]

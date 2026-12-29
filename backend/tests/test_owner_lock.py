@@ -189,3 +189,15 @@ def test_used_totp_code_rejected_second_time(enrolled):
     # Token should be revoked
     from app import owner
     assert owner.resolve(token, "web") is None
+
+
+def test_demo_cannot_impersonate_owner(enrolled, monkeypatch):
+    monkeypatch.setenv("POLYGEN_DEMO_AUTH", "true")
+    with auth._connection() as db:
+        db.execute("INSERT INTO pg_demo_users SELECT user_id FROM pg_owner")
+    api = TestClient(app)
+    assert api.post("/api/auth/login", json=enrolled | {"code": ""}).status_code == 401
+    result = api.post("/api/auth/login", json=enrolled)
+    assert result.status_code == 200
+    headers = {"Authorization": "Bearer " + result.json()["access_token"]}
+    assert api.get("/api/auth/me", headers=headers).status_code == 200
