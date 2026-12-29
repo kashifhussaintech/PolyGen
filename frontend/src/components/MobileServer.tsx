@@ -1,3 +1,4 @@
+import { Wordmark } from './Account'
 import { useState, type FormEvent } from 'react'
 import { clearSession } from '../lib/auth'
 import { allowLocalhostServer, checkStudioServer, SERVER_KEY } from '../server'
@@ -32,8 +33,8 @@ export function MobileServer() {
 
   return <main className="foundry-auth-stage">
     <section className="foundry-auth-card">
-      <p className="foundry-auth-eyebrow">POLYGEN / ANDROID</p>
-      <h2>Connect your Studio</h2>
+      <div className="foundry-auth-mark"><Wordmark /></div>
+      <h2>Connect to Studio</h2>
       <p>
         {allowLocalhostServer
           ? 'Connect to your USB local backend (http://127.0.0.1:8017) or a private HTTPS API server.'

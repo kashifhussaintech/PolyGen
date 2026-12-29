@@ -1,367 +1,54 @@
 @import '../polygen-design.css';
 
-.foundry-auth-loading {
-  padding: 30px;
-  color: var(--text-muted);
-  font: 14px var(--font-sans);
-}
-
-.foundry-auth-stage {
-  display: grid;
-  place-items: center;
+.foundry-auth-stage, .foundry-auth-loading {
   min-height: 100dvh;
-  padding: clamp(24px, 6vh, 80px) 16px;
-  background:
-    radial-gradient(ellipse 60% 400px at 85% 10%, #790b1322, transparent),
-    radial-gradient(ellipse 50% 300px at 15% 90%, #5a080e1a, transparent),
-    var(--bg-base);
-}
-
-.foundry-auth-card {
-  width: min(100%, 440px);
-  min-width: 0;
-  padding: clamp(24px, 5vw, 44px);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-xl);
-  background: linear-gradient(150deg, var(--bg-surface), var(--bg-surface-elevated) 65%);
-  color: var(--text-primary);
-  font: 15px/1.55 var(--font-sans);
-  box-shadow: var(--shadow-lg), var(--shadow-glow-burgundy);
-}
-
-.foundry-auth-mark {
   display: grid;
   place-items: center;
-  margin-bottom: 20px;
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-md);
-  background: var(--color-burgundy);
-  color: var(--color-ivory);
-  box-shadow: var(--shadow-glow-burgundy);
+  padding: calc(36px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom));
 }
-
-.foundry-auth-mark svg {
-  width: 28px;
-  height: 28px;
-}
-
-.foundry-auth-card h2 {
-  margin: 0 0 8px;
-  font: 600 clamp(26px, 3.5vw, 34px)/1.15 var(--font-display);
-  letter-spacing: -0.03em;
-  color: var(--text-primary);
-}
-
-.foundry-auth-description {
-  margin: 0 0 24px;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
-.server-choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 20px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-secondary);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.server-choice button {
-  padding: 8px 12px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-  color: var(--color-ivory);
-  font: 600 12px var(--font-sans);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.server-choice button:hover:not(:disabled) {
-  border-color: var(--color-burgundy);
-  background: var(--color-burgundy);
-}
-
-.foundry-auth-card form,
-.foundry-auth-card label {
-  display: grid;
-  gap: 6px;
-}
-
-.foundry-auth-card form {
-  gap: 16px;
-}
-
-.foundry-auth-card label {
-  color: var(--text-secondary);
-  font-weight: 600;
-  font-size: 13px;
-}
-
-.foundry-auth-card input {
-  width: 100%;
+.foundry-auth-card {
+  width: min(100%, 428px);
   min-width: 0;
-  min-height: 48px;
-  padding: 12px 14px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-primary);
-  font: 16px var(--font-sans);
-  transition: all var(--transition-fast);
+  padding: 36px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
 }
-
-.foundry-auth-card input::placeholder {
-  color: var(--text-placeholder);
+.foundry-auth-mark { display: inline-flex; margin: 0 0 36px; text-decoration: none }
+.foundry-auth-card h2 { font-size: 27px; margin-bottom: 10px }
+.foundry-auth-card p { font-size: 14px; line-height: 1.55; color: var(--text-secondary) }
+.foundry-auth-card .server-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin: 14px 0; padding: 8px 12px;
+  font-size: 13px; overflow-wrap: anywhere;
+  background: var(--bg-surface-elevated); border-radius: var(--radius-sm);
 }
-
-.foundry-auth-card input:hover:not(:disabled) {
-  border-color: var(--border-strong);
+.foundry-auth-card [data-state="online"] { color: var(--success); background: var(--success-bg) }
+.foundry-auth-card [data-state="offline"] { color: var(--error); background: var(--error-bg) }
+.server-choice button, .foundry-auth-card footer a {
+  min-height: 44px; flex-shrink: 0; display: inline-flex; align-items: center;
+  text-decoration: underline; text-underline-offset: 3px; font-weight: 600;
 }
-
-.foundry-auth-card input:focus,
-.foundry-auth-toolbar button:focus-visible {
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px #d4a57422;
-  outline: none;
+.foundry-auth-card form { display: grid; gap: 16px; margin-top: 22px }
+.foundry-auth-card label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; min-width: 0 }
+.foundry-auth-card input {
+  width: 100%; min-width: 0; height: 48px; padding: 0 13px;
+  font-size: 16px; font-weight: 400; background: var(--bg-input);
+  border: 1px solid var(--border-default); border-radius: var(--radius-sm);
 }
-
-.foundry-auth-card small,
-.foundry-auth-switch {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.foundry-auth-card button {
-  cursor: pointer;
-  font: inherit;
-}
-
-.foundry-auth-card button:disabled {
-  opacity: 0.6;
-  cursor: wait;
-}
-
 .foundry-auth-card form > button {
-  min-height: 48px;
-  border: 1px solid var(--color-burgundy);
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--color-burgundy), var(--color-burgundy-light));
-  color: var(--color-ivory);
-  font-weight: 700;
-  font-size: 14px;
-  box-shadow: var(--shadow-sm), var(--shadow-glow-burgundy);
-  transition: all var(--transition-fast);
+  min-height: 50px; margin-top: 6px; font-weight: 700;
+  background: var(--color-burgundy); color: var(--color-ivory); border-radius: var(--radius-sm)
 }
-
-.foundry-auth-card form > button:hover:enabled {
-  background: linear-gradient(135deg, var(--color-burgundy-light), var(--color-burgundy-lighter));
-  box-shadow: var(--shadow-md), var(--shadow-glow-burgundy);
-  transform: translateY(-1px);
-}
-
-.foundry-auth-card form > button:active:enabled {
-  transform: scale(0.98);
-}
-
-.foundry-auth-error {
-  padding: 12px 14px;
-  border-left: 3px solid var(--error);
-  background: var(--error-bg);
-  color: var(--error);
-  border-radius: var(--radius-sm);
-  overflow-wrap: anywhere;
-}
-
-.foundry-auth-switch {
-  margin: 20px 0 0;
-  text-align: center;
-  color: var(--text-muted);
-}
-
-.foundry-auth-switch button {
-  margin-left: 8px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-ivory);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  font-weight: 600;
-}
-
-.foundry-auth-switch button:hover {
-  color: var(--text-primary);
-}
-
-.foundry-auth-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 12px 4% 18px;
-  flex-wrap: wrap;
-}
-
-.foundry-auth-toolbar > div {
-  display: grid;
-  gap: 3px;
-  text-align: right;
-}
-
-.foundry-auth-toolbar strong {
-  color: var(--text-primary);
-  font: 600 12px var(--font-sans);
-}
-
-.foundry-auth-toolbar span {
-  color: var(--text-muted);
-  font: 11px var(--font-sans);
-}
-
-.foundry-auth-toolbar button {
-  padding: 8px 12px;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  background: var(--bg-input);
-  color: var(--text-secondary);
-  font: 600 11px var(--font-sans);
-  cursor: pointer;
-  min-height: 40px;
-  transition: all var(--transition-fast);
-}
-
-.foundry-auth-toolbar button:hover:not(:disabled) {
-  border-color: var(--color-burgundy);
-  background: var(--color-burgundy);
-  color: var(--color-ivory);
-}
-
-.foundry-auth-toolbar button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-
-.foundry-auth-card footer {
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  justify-content: center;
-  gap: 28px;
-  font: 11px var(--font-mono);
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
-}
-
-.foundry-auth-card footer a {
-  color: inherit;
-  text-decoration: none;
-  transition: color var(--transition-fast);
-}
-
-.foundry-auth-card footer a:hover {
-  color: var(--color-ivory);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* Shell (signed-in) state */
-.foundry-auth-shell {
-  width: 100%;
-}
-
-.foundry-auth-toolbar {
-  border-bottom: 1px solid var(--border-subtle);
-  padding-bottom: 16px;
-  margin-bottom: 24px;
-}
-
-.foundry-auth-toolbar > div {
-  text-align: left;
-}
-
-.foundry-auth-toolbar strong {
-  font-size: 13px;
-}
-
-.foundry-auth-toolbar span {
-  font-size: 11px;
-}
-
-/* Mobile adjustments */
-.usb-login .usb-status {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  margin: 12px 0;
-  padding: 8px 10px;
-}
-
-.usb-login .usb-status[data-state="offline"] {
-  color: #ffccc5;
-  border-color: #8c4e47;
-}
-
-.usb-login .usb-status button {
-  min-height: 44px;
-  padding: 8px;
-}
-
-.usb-login .foundry-auth-error {
-  margin-bottom: 14px;
-  font-size: 14px;
-}
-
+.foundry-auth-card form > button:hover { background: var(--color-burgundy-light) }
+.foundry-auth-card button:disabled { opacity: .55 }
+.foundry-auth-error { color: var(--error); font-size: 14px; margin-top: 12px; overflow-wrap: anywhere }
+.foundry-auth-card footer { margin-top: 15px; display: flex; justify-content: center; gap: 22px; color: var(--text-muted); font-size: 12px }
+.foundry-auth-card footer a { color: inherit; font-weight: 400 }
 @media (max-width: 480px) {
-  .usb-login .foundry-auth-mark {
-    float: left;
-    width: 36px;
-    height: 36px;
-    margin: 0 10px 12px 0;
-  }
-
-  .usb-login .foundry-auth-mark svg { width: 20px; height: 20px; }
-  .usb-login .foundry-auth-eyebrow { margin: 0; padding: 9px 0; font-size: 11px; }
-  .usb-login h2 { clear: both; font-size: 23px; }
-  .usb-login .foundry-auth-description { margin-bottom: 12px; }
-  .usb-login form { gap: 12px; }
-
-  .foundry-auth-card {
-    padding: 20px;
-  }
-
-  .foundry-auth-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .foundry-auth-toolbar > div {
-    text-align: left;
-  }
-
-  .foundry-auth-toolbar button {
-    width: 100%;
-    justify-content: center;
-  }
-}
-
-/* Reduced motion */
-@media (prefers-reduced-motion: reduce) {
-  .foundry-auth-card form > button,
-  .foundry-auth-toolbar button,
-  .server-choice button {
-    transition: none !important;
-  }
+  .foundry-auth-stage { background: var(--bg-surface); padding-inline: 24px }
+  .foundry-auth-card { padding: 0; border: 0; box-shadow: none }
+  .foundry-auth-mark { margin-bottom: 24px }
+  .foundry-auth-card h2 { font-size: 24px }
 }

@@ -29,13 +29,13 @@ test.describe('PolyGen Browser Check', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openStudio(page)
     // Wait for the app to load - check for main elements
-    await expect(page.getByText(/Bring your ideas into 3D/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/GENERATIVE 3D WORKSPACE/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Create model' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('group', { name: 'Generation mode' })).toBeVisible();
 
     // Check 3D viewport is present (Scene component) - use the header, not the loading text
-    await expect(page.locator('b:has-text("3D VIEWPORT")')).toBeVisible();
+    await expect(page.getByRole('region', { name: '3D preview' })).toBeVisible();
 
-    // Check sidebar navigation - use specific nav buttons
+    // Check workspace navigation - use specific nav buttons
     await expect(page.locator('button[data-tab="create"]')).toBeVisible();
     await expect(page.locator('button[data-tab="library"]')).toBeVisible();
     await expect(page.locator('button[data-tab="foundry"]')).toBeVisible();
@@ -45,8 +45,8 @@ test.describe('PolyGen Browser Check', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openStudio(page)
     // Wait for the app to load
-    await expect(page.getByText(/Bring your ideas into 3D/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.locator('b:has-text("3D VIEWPORT")')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Create model' })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('region', { name: '3D preview' })).toBeVisible();
 
     // Check mobile layout - use nav button
     await expect(page.locator('button[data-tab="create"]')).toBeVisible();
@@ -58,7 +58,7 @@ test.describe('PolyGen Browser Check', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openStudio(page)
     // Wait for app to load
-    await expect(page.getByText(/Bring your ideas into 3D/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Create model' })).toBeVisible({ timeout: 10000 });
 
     // Enter a prompt
     const textarea = page.locator('textarea[aria-label="Asset description"]');
