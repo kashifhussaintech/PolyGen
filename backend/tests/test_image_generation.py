@@ -198,5 +198,6 @@ def test_image_generation_cleans_temp_file_on_failure(tmp_path, monkeypatch):
 
     updated = jobs.get_job(job["id"])
     assert updated["status"] == "failed"
-    assert "simulated provider failure" in updated["error"]
+    assert "simulated provider failure" not in str(updated)
+    assert updated["error"] == "generation_failed"
     assert not temp_image.exists()

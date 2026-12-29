@@ -18,14 +18,16 @@ with sync_playwright() as p:
     login.fill('[name=email]', input("Local preview email: "))
     login.fill('[name=password]', getpass("Local preview password: "))
     login.fill('[name=code]', getpass("Fresh local preview code: "))
-    login.click('button')
-    login.locator('#contact').wait_for(timeout=5000)
+    with login.expect_response(lambda r: r.url.endswith('/owner/login') and r.request.method == 'POST') as sign_in:
+        login.click('button')
+    assert sign_in.value.status == 303, sign_in.value.status
+    login.locator('#contact').wait_for(timeout=30000)
     login.close()
     errors = []
     for width in [320,390,768,1440]:
         page = context.new_page()
         page.set_viewport_size({'width':width,'height':844})
-        page.set_default_timeout(4000)
+        page.set_default_timeout(30000)
         page.on('pageerror', lambda error: errors.append(str(error)))
         for path in ['/privacy.html','/terms.html','/refunds.html','/missing','/']:
             response = page.goto(base+path)

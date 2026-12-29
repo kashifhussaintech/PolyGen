@@ -4,6 +4,7 @@ from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from pydantic import BaseModel, Field
 from app.core.config import FOUNDRY_WORKER_TOKEN, GENERATION_PROVIDER, HF_SPACE_ID, R2_BUCKET, R2_ACCESS_KEY_ID, DATABASE_PATH, STORAGE_DIR
+from hashlib import sha256
 from app.services.jobs import create_job, get_job, list_jobs
 from app.services.assets import list_assets, asset_location
 from app.services.orchestrator import run_generation, run_image_generation
@@ -59,7 +60,10 @@ def submit_job(payload: JobRequest, background_tasks: BackgroundTasks, user=Depe
         auth_service.consume_rate_limit(f"{GENERATION_RATE_LIMIT}:{user['id']}", max_req, window)
     except PermissionError as exc:
         raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After": str(window)})
-    job = create_job(payload.prompt, GENERATION_PROVIDER, user_id=user["id"])
+    job = create_job(payload.prompt, GENERATION_PROVIDER, user_id=user["id"],
+                     request_digest=sha256(payload.prompt.strip().encode()).hexdigest())
+    if job.get("reused"):
+        return {**job, "message": "This prompt is already in progress."}
     background_tasks.add_task(run_generation, job["id"], payload.prompt, user["id"])
     return {**job, "message": "Generation queued. Cloud inference will start if the configured GPU Space is available."}
 
@@ -93,7 +97,10 @@ async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile 
             image_filename=original_name,
             image_content_type=content_type,
             image_size_bytes=len(data),
+            request_digest=sha256(data).hexdigest(),
         )
+        if job.get("reused"):
+            return {**job, "message": "This reference is already in progress."}
         background_tasks.add_task(run_image_generation, job["id"], str(temp_path), original_name, user["id"])
         temp_path = None
         return {**job, "message": "Image accepted. Image-to-3D generation will start if the configured GPU Space is available."}
@@ -101,15 +108,22 @@ async def submit_image_job(background_tasks: BackgroundTasks, image: UploadFile 
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
 
+def _public_job(job):
+    # Older databases contain provider exceptions, sometimes also in message.
+    if job["status"] == "failed" and job.get("error") != "generation_failed":
+        return {**job, "error": "generation_failed", "message": "Generation failed or was interrupted. Submit a new request to retry."}
+    return job
+
+
 @router.get("/jobs", dependencies=[Depends(get_current_user)])
 def get_jobs(user=Depends(get_current_user)):
-    return {"items": list_jobs(user_id=user["id"])}
+    return {"items": [_public_job(job) for job in list_jobs(user_id=user["id"])]}
 
 @router.get("/jobs/{job_id}", dependencies=[Depends(get_current_user)])
 def get_job_status(job_id: str, user=Depends(get_current_user)):
     job = get_job(job_id, user_id=user["id"])
     if not job: raise HTTPException(status_code=404, detail="Job not found")
-    return job
+    return _public_job(job)
 
 @router.get("/assets", dependencies=[Depends(get_current_user)])
 def get_assets(user=Depends(get_current_user)):

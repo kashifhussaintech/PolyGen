@@ -32,6 +32,7 @@ export async function signIn(base: string, body: string, usb: boolean): Promise<
     if (response.status === 401) {
       throw new SignInError('Check your owner email and password. Use a fresh PolyGen code that you have not used for recovery or sign-in.')
     }
+    if (response.status === 403) throw new SignInError('Access denied (403). Check the Studio API URL and proxy origin. For local development use /api through Vite.')
     if (response.status === 429) throw new SignInError('Too many sign-in attempts. Wait 15 minutes before trying again.')
     if (response.status === 422) throw new SignInError('Check your email, password and six-digit code.')
     if (!response.ok) throw new SignInError(`Studio returned HTTP ${response.status}. Check the server terminal.`)

@@ -59,3 +59,33 @@ def test_concurrent_legacy_schema_upgrade_preserves_existing_data(tmp_path):
         assert tuple(connection.execute("SELECT name, metadata, attempt FROM records").fetchone()) == (
             "existing", None, 0,
         )
+
+
+def test_concurrent_jobs_legacy_upgrade_adds_request_digest_once(tmp_path, monkeypatch):
+    """Parallel first requests on a pre-digest DB must not 500 on ALTER TABLE."""
+    from contextlib import closing
+
+    from app.services import jobs
+
+    database = tmp_path / "legacy-jobs.db"
+    with closing(connect_database(database)) as connection, connection:
+        connection.execute(
+            "CREATE TABLE jobs (id TEXT PRIMARY KEY, prompt TEXT NOT NULL,"
+            " status TEXT NOT NULL, provider TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        connection.execute(
+            "INSERT INTO jobs VALUES ('job-1', 'a mug', 'succeeded', 'demo', '2026-01-01T00:00:00+00:00')"
+        )
+    monkeypatch.setattr(jobs, "DATABASE_PATH", database)
+
+    def connect_and_close(_):
+        with closing(jobs._connect()):
+            pass
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(connect_and_close, range(32)))
+
+    with closing(connect_database(database)) as connection:
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(jobs)")}
+        assert "request_digest" in columns
+        assert connection.execute("SELECT prompt FROM jobs WHERE id='job-1'").fetchone()[0] == "a mug"

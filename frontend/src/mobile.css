@@ -108,3 +108,74 @@
 @media (max-width: 850px) and (orientation: landscape) {
   .app-shell[data-expanded=true] .viewport { --inset: max(14px, env(safe-area-inset-right)) }
 }
+
+/* Studio inspection and compact Android workspace */
+.main .scene-inspector {max-width:calc(100% - 12px);flex-wrap:wrap;justify-content:center;gap:3px;background:#421928f5;color:#fff7e7}
+.main .scene-inspector button {font:600 12px system-ui;padding:0 8px;min-height:48px;min-width:48px;color:#fff6ea}
+.main .scene-inspector button[aria-pressed=true],.main .scene-inspector button[aria-expanded=true] {background:#fff1db;color:#621e32}
+.main .scene-inspector .inspect-tools {display:flex;flex-wrap:wrap;align-items:center;gap:3px;max-width:340px;max-height:32dvh;overflow-y:auto;padding:3px}
+.inspect-tools label {display:flex;align-items:center;gap:10px;padding:6px}
+.main .scene-stage.expanded {position:fixed;inset:0;z-index:10000;height:100dvh;width:100vw;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:#23191d}
+body:has(.scene-stage.expanded) {overflow:hidden}
+.app-shell:has(.expanded) :is(.main,.content,.right-column,.viewport-panel,.scene-wrap) {transform:none;animation:none;overflow:visible;backdrop-filter:none;contain:none}
+.app-shell:has(.expanded) .sidebar {visibility:hidden}
+.main .scene-stage canvas {touch-action:none;overscroll-behavior:contain}
+.app-shell button:focus-visible {outline:3px solid #bd7659;outline-offset:2px}
+.camera-choice {display:flex;position:relative;min-height:48px;align-items:center;justify-content:center;border:1px solid #ab7975;border-radius:12px;margin-top:8px}
+.camera-choice input {position:absolute;inset:0;opacity:0;width:100%}
+.main .job-list {max-height:420px;overflow:auto}
+.main .job-info small {white-space:normal;overflow-wrap:anywhere;font-size:12px}
+.main .job-info b,.main .viewport-foot b,.main .pipeline-step b {font-size:13px}
+.main .pipeline-step small,.main .muted-label {font-size:11px}
+.main .viewport-head h2 {margin:0}
+@media(max-width:760px),(pointer:coarse){
+ .app-shell .sidebar {background:#481728;color:#fff6ea}
+ .app-shell .sidebar button.nav-item[data-tab] {min-height:48px;color:#fff3e5}
+ .app-shell .sidebar button.nav-item[data-tab].active {background:#ffeada;color:#621e32}
+ .app-shell :is(button,.icon-button,.nav-item),.foundry-auth-stage :is(button,input),.foundry-auth-toolbar button {min-height:48px;min-width:48px}
+ .app-shell .scene-inspector button {font-size:12px;padding:0 5px}
+ .app-shell .scene-inspector {padding:3px}
+ .main .scene-stage:has(.inspect-tools):not(.expanded) {height:68dvh;min-height:440px}
+ .main .scene-stage .inspect-tools {width:100%;justify-content:center}
+ .foundry-auth-stage input {font-size:16px}
+ .foundry-auth-stage {overflow:auto;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+ .app-shell .topbar {height:auto}
+ .app-shell .job-info {min-width:0}
+ .app-shell .scene-caption {pointer-events:none}
+}
+
+/* Use the same warm palette on the web, in the native shell and in inspection mode. */
+:root {
+  --accent:#ffdfbb;--accent-strong:#fff0dc;--accent-muted:#e9b7a3;
+  --bg-deep:#1a1114;--bg-surface:#24171b;--bg-elevated:#311d22;--bg-input:#211519;
+  --text-primary:#fff0dc;--text-secondary:#e7cec2;--text-muted:#d1b6ad;
+  --border-subtle:#65444a;--border-focus:#f6c59f;
+}
+body .app-shell {background:linear-gradient(160deg,#441722,#1c1317 46%)}
+.app-shell .studio-air {display:none}
+.app-shell .topbar,.app-shell .sidebar,.foundry-auth-shell .foundry-auth-toolbar {background:#39141d;color:#fff0dc}
+.app-shell .main :is(.panel,.foundry-panel,.foundry-heading,.asset-card,.foundry-card,.asset-quality,.library-toolbar) {
+  color:var(--text-primary);background:#301e23;border-color:#604248
+}
+.app-shell .main :is(.step-icon,.job-thumb,.empty-icon,.image-preview,.asset-art,.image-dropzone,.scene-loading,.secondary-button,.asset-download,.foundry-refresh) {
+  background:#532631;color:#fff0dc;border-color:#80515b
+}
+.app-shell .main :is(.eyebrow,.text-button,.icon-button,.subtle-button,.asset-open small,.page-heading h1 span,.viewport-actions,.muted-label) {color:#f3d3bd}
+.app-shell .main :is(.generate-button:not(:disabled),.mode-switch button.active) {background:#ffdfbb;color:#421824;border-color:#ffdfbb}
+.app-shell .main .generate-button:disabled {background:#57373e;color:#d9bdb2}
+.app-shell .main :is(input:not([type=file],[type=range]),textarea,select) {background-color:#211519;color:#fff0dc;border-color:#80515b}
+.app-shell .main .asset-open :is(b,small) {display:block;margin:6px 0}
+.app-shell .main :is(.viewport-head,.viewport-actions) {display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between}
+.main .job-row .job-info {white-space:normal}
+.main .job-row .job-info small {display:block}
+.main .job-row button[aria-pressed=true] {text-decoration:underline;text-underline-offset:4px}
+.main .scene-stage .scene-inspector button {touch-action:manipulation}
+@media(max-width:760px),(pointer:coarse) {
+  .app-shell .main :is(button,.icon-button,.text-button,.nav-item,.example-list button,.mode-switch button) {min-height:48px;min-width:48px}
+  .app-shell .main .asset-open small {font-size:13px}
+  .app-shell .main .generate-button {font-size:16px}
+  .app-shell .main .job-row {align-items:flex-start}
+  .app-shell .main .job-row .job-info {min-width:0}
+  .app-shell .main .job-row .job-info b {display:block;white-space:normal;overflow-wrap:anywhere}
+  .app-shell .main .scene-stage.expanded .scene-inspector {max-height:45dvh;overflow:auto}
+}

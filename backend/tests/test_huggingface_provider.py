@@ -53,3 +53,40 @@ def test_image_generation_uses_separate_endpoint(tmp_path, monkeypatch):
 
     assert result == str(generated)
     assert calls == [(("upload:reference.png",), "/generate_from_image")]
+
+
+def test_gpu_limits_are_not_retried(monkeypatch):
+    import pytest
+    from app.services.orchestrator import _failure_message
+
+    provider = HuggingFaceSpaceProvider()
+    monkeypatch.setattr(provider_module.time, "sleep", lambda _: pytest.fail("unexpected retry"))
+    for message in (
+        "Requested GPU duration (270s) is larger than the maximum allowed. Capacity unavailable.",
+        "ZeroGPU quota unavailable",
+        "GPU duration exceeded (timeout)",
+    ):
+        calls = []
+
+        def reject():
+            calls.append(message)
+            raise RuntimeError(message)
+
+        with pytest.raises(RuntimeError) as error:
+            provider._call_with_retry(reject)
+        assert calls == [message]
+        if "maximum allowed" in message:
+            assert "reservation" in _failure_message(error.value, "Image")
+
+
+def test_transient_capacity_still_retries(monkeypatch):
+    delays = []
+    monkeypatch.setattr(provider_module.time, "sleep", delays.append)
+
+    def operation():
+        if not delays:
+            raise RuntimeError("Capacity unavailable")
+        return "ready"
+
+    assert HuggingFaceSpaceProvider()._call_with_retry(operation) == "ready"
+    assert len(delays) == 1

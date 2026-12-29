@@ -36,7 +36,7 @@ import { registerPlugin } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
 import { readSession } from './lib/auth'
 const saver = registerPlugin<{
-  save(options: { endpoint: string; token: string; asset: string }): Promise<void>
+  save(options: { endpoint: string; token: string; asset: string; share?: boolean }): Promise<void>
 }>('ModelExport')
 const website = import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined
 const apiFetch = (input: string, init?: RequestInit) => authenticatedFetch(input, init, API)
@@ -102,8 +102,16 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [tab, setTab] = useState<'create' | 'library' | 'foundry'>(
-    window.location.hash === '#foundry' ? 'foundry' : 'create',
+    location.hash === '#foundry' ? 'foundry' : location.hash === '#library' ? 'library' : 'create',
   )
+  useEffect(() => {
+    const sync = () =>
+      setTab(
+        location.hash === '#foundry' ? 'foundry' : location.hash === '#library' ? 'library' : 'create',
+      )
+    window.addEventListener('hashchange', sync)
+    return () => window.removeEventListener('hashchange', sync)
+  }, [])
   const [sample, setSample] = useState<Sample>('camera')
   const [showSample, setShowSample] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -154,6 +162,21 @@ export default function App() {
   }, [previewId, reload])
 
   const [exportStatus, setExportStatus] = useState('')
+  async function shareAsset(id: string) {
+    try {
+      if (isAndroid) {
+        const session = readSession()
+        if (!session) throw new Error()
+        await saver.save({endpoint:API, token:session.access_token, asset:id, share:true})
+        return
+      }
+      const response = await apiFetch(API + '/assets/' + encodeURIComponent(id) + '/download')
+      if (!response.ok) throw new Error()
+      const files = [new File([await response.blob()], 'PolyGen-' + id + '.glb', {type:'model/gltf-binary'})]
+      if (!navigator.canShare?.({files})) throw new Error()
+      await navigator.share({files})
+    } catch { setExportStatus('Sharing unavailable or cancelled. You can save the GLB instead.') }
+  }
   async function downloadAsset(id: string) {
     setNotice('')
     setExportStatus('')
@@ -198,8 +221,9 @@ export default function App() {
         help.current.close()
         return
       }
-      if (expanded) {
+      if (expanded || document.querySelector('.scene-stage.expanded')) {
         setExpanded(false)
+        window.dispatchEvent(new Event('close-viewer'))
         return
       }
       if (tab !== 'create') {
@@ -209,7 +233,7 @@ export default function App() {
       if (canGoBack) {
         window.history.back()
       } else {
-        CapacitorApp.exitApp()
+        CapacitorApp.minimizeApp()
       }
     })
     return () => {
@@ -217,7 +241,9 @@ export default function App() {
     }
   }, [tab, expanded])
   useEffect(() => {
+    window.history.replaceState(null, '', '#' + tab)
     window.scrollTo(0, 0)
+    document.querySelector('.main')?.scrollTo(0, 0)
     setExportStatus('')
     setNotice('')
   }, [tab])
@@ -287,7 +313,22 @@ export default function App() {
       scheduler.current = null
     }
   }, [])
-  const latest = jobs[0]
+  useEffect(() => {
+    const reconnect = () => { void scheduler.current?.refresh() }
+    const keys = (event: KeyboardEvent) => { if (event.key === 'Escape') setNotice('') }
+    window.addEventListener('online', reconnect)
+    window.addEventListener('keydown', keys)
+    return () => {
+      window.removeEventListener('online', reconnect)
+      window.removeEventListener('keydown', keys)
+    }
+  }, [])
+  const [tracked, setTracked] = useState(() => sessionStorage.getItem('polygen.job'))
+  function track(id: string) {
+    setTracked(id)
+    sessionStorage.setItem('polygen.job', id)
+  }
+  const latest = jobs.find(job => job.id === tracked) ?? jobs[0]
   const processing = latest?.status === 'running' && latest.message?.startsWith('Validating')
 
   useEffect(() => {
@@ -300,12 +341,14 @@ export default function App() {
     return () => URL.revokeObjectURL(url)
   }, [imageFile])
 
+  const submitting = useRef(false)
   async function generate() {
-    if (busy) return
+    if (busy || submitting.current) return
     setExportStatus('')
     const selectedImage = imageFile
     if (mode === 'text' && !isPromptValid(prompt)) return
     if (mode === 'image' && !selectedImage) return
+    submitting.current = true
     setBusy(true)
     setNotice(mode === 'text' ? 'Submitting generation request…' : 'Uploading reference image…')
     try {
@@ -325,6 +368,7 @@ export default function App() {
       const data = await response.json()
       if (!response.ok)
         throw new Error(typeof data.detail === 'string' ? data.detail : 'Could not submit job')
+      if (data.id) track(data.id)
       setShowSample(false)
       setNotice(data.message ?? 'Job submitted')
       if (mode === 'text') setPrompt('')
@@ -342,6 +386,7 @@ export default function App() {
             : 'Request failed',
       )
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -448,6 +493,8 @@ export default function App() {
                 <div className="model-info">
                   <span>
                     {activeAsset.format} · {(activeAsset.size_bytes / 1024 / 1024).toFixed(2)} MB
+                    {activeAsset.mesh_validation &&
+                      ' · ' + activeAsset.mesh_validation.face_count.toLocaleString() + ' faces'}
                   </span>
                   <button
                     aria-label="Download GLB"
@@ -587,6 +634,26 @@ export default function App() {
                       />
                     </label>
                   )}
+                  {isAndroid && !imageFile && (
+                    <label className="camera-choice">
+                      Take photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0]
+                          if (!file) return
+                          const error = validateImageFile(file)
+                          if (error) setNotice(error)
+                          else {
+                            setImageFile(file)
+                            setNotice('')
+                          }
+                        }}
+                      />
+                    </label>
+                  )}
                   <p>Use one object against a plain background.</p>
                 </div>
               )}
@@ -613,7 +680,7 @@ export default function App() {
                   : !online
                     ? 'Studio is offline. Reconnecting…'
                     : providerReady
-                      ? 'ZeroGPU · ' + storageMode + ' storage'
+                      ? 'Space configured · availability varies · ' + storageMode + ' storage'
                       : 'Cloud generation requires a configured provider.'}
               </div>
               <section className="jobs-panel" aria-label="Recent generations">
@@ -630,7 +697,7 @@ export default function App() {
                 ) : (
                   <div className="job-list" aria-live="polite">
                     {!online && <small>Offline · Last known status</small>}
-                    {jobs.slice(0, 5).map((job) => (
+                    {jobs.slice(0, 50).map((job) => (
                       <div className="job-row" key={job.id}>
                         <div className="job-info">
                           {job.asset_id && assets.some((asset) => asset.id === job.asset_id) ? (
@@ -646,6 +713,50 @@ export default function App() {
                           </small>
                           {job.status === 'failed' && job.error && (
                             <small className="job-error">{job.error}</small>
+                          )}
+                          <small>
+                            {job.message}
+                            {job.updated_at &&
+                              (job.status === 'succeeded' || job.status === 'failed') &&
+                              ' · ' +
+                                (
+                                  (Date.parse(job.updated_at) - Date.parse(job.created_at)) /
+                                  1000
+                                ).toFixed(1) +
+                                ' s total'}
+                          </small>
+                          <button
+                            className="text-button"
+                            aria-pressed={latest?.id === job.id}
+                            onClick={() => {
+                              track(job.id)
+                              if (job.asset_id) openAsset(job.asset_id)
+                            }}
+                          >
+                            {job.asset_id ? 'View model' : 'Track'} · {job.id.slice(0, 6)}
+                          </button>
+                          {job.status === 'failed' && (
+                            <button
+                              className="text-button"
+                              disabled={busy}
+                              onClick={() => {
+                                selectMode(job.input_type === 'image' ? 'image' : 'text')
+                                if (job.input_type !== 'image') {
+                                  setPrompt(job.prompt)
+                                  setShowSample(false)
+                                }
+                                setNotice(
+                                  job.input_type === 'image'
+                                    ? 'Choose the reference again before submitting.'
+                                    : 'Review the prompt and submit when ready.',
+                                )
+                                document
+                                  .querySelector('.generate-button')
+                                  ?.scrollIntoView({ block: 'center' })
+                              }}
+                            >
+                              Prepare retry
+                            </button>
                           )}
                         </div>
                         <span className={'job-status ' + job.status}>{jobLabels[job.status]}</span>
@@ -799,6 +910,9 @@ export default function App() {
                       ) : (
                         <small className="validation-note">Validation unavailable</small>
                       )}
+                      {a.mesh_validation?.warnings?.map((w) => (
+                        <small key={w}>{w}</small>
+                      ))}
 
                       {a.quality_report?.available ? (
                         <div className="asset-quality">
@@ -855,6 +969,15 @@ export default function App() {
                         <small className="quality-unavailable">
                           {a.quality_report?.message ?? 'Quality analysis unavailable for this asset'}
                         </small>
+                      )}
+                      {(isAndroid || typeof navigator.share === 'function') && (
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => void shareAsset(a.id)}
+                        >
+                          Share GLB
+                        </button>
                       )}
                       <button
                         type="button"

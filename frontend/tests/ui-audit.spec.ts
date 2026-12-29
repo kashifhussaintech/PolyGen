@@ -7,6 +7,20 @@ const viewports = [
 ];
 
 test.describe('PolyGen UI Audit', () => {
+  // Only layout checks use a local fixture. Auth and API integration run in browser.spec.
+  test.beforeEach(async ({page, baseURL}, info) => {
+    if (!info.title.includes('requires auth')) return
+    const user = {id:'layout', email:'layout@example.invalid', display_name:'Layout'}
+    await page.addInitScript(({user, origin}) => {
+      if (location.origin === origin) sessionStorage.setItem('polygen.owner.v2',
+        JSON.stringify({access_token:'layout-only',user}))
+    }, {user,origin:new URL(baseURL!).origin})
+    await page.route('**/api/**', route => {
+      const path = new URL(route.request().url()).pathname
+      return route.fulfill({json:path === '/api/auth/me' ? user :
+        path === '/api/providers' ? {gpu_space_configured:false} : {items:[]}})
+    })
+  })
   for (const viewport of viewports) {
     test.describe(`Viewport: ${viewport.name} (${viewport.width}x${viewport.height})`, () => {
       test.use({ viewport: { width: viewport.width, height: viewport.height } });
@@ -31,7 +45,7 @@ test.describe('PolyGen UI Audit', () => {
         await expect(page.locator('footer a:has-text("Terms")')).toBeVisible();
       });
 
-      test.skip('Generation screen loads without horizontal scroll (requires auth)', async ({ page }) => {
+      test('Generation screen loads without horizontal scroll (requires auth)', async ({ page }) => {
         await page.goto('/#create');
         await page.waitForLoadState('networkidle');
 
@@ -46,7 +60,7 @@ test.describe('PolyGen UI Audit', () => {
         await expect(page.locator('h2:has-text("3D VIEWPORT")')).toBeVisible();
       });
 
-      test.skip('Library page loads without horizontal scroll (requires auth)', async ({ page }) => {
+      test('Library page loads without horizontal scroll (requires auth)', async ({ page }) => {
         await page.goto('/#library');
         await page.waitForLoadState('networkidle');
 
@@ -57,7 +71,7 @@ test.describe('PolyGen UI Audit', () => {
         await expect(page.locator('button:has-text("New generation")')).toBeVisible();
       });
 
-      test.skip('Foundry page loads without horizontal scroll (requires auth)', async ({ page }) => {
+      test('Foundry page loads without horizontal scroll (requires auth)', async ({ page }) => {
         await page.goto('/#foundry');
         await page.waitForLoadState('networkidle');
 
@@ -97,21 +111,24 @@ test.describe('PolyGen UI Audit', () => {
       await expect(page.locator('footer a:has-text("Terms")')).toBeFocused();
     });
 
-    test.skip('Escape key dismisses notice (requires auth)', async ({ page }) => {
+    test('Escape key dismisses notice (requires auth)', async ({ page }) => {
       await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
-      // The notice is shown when there's an error or info message
-      // We can't easily trigger it without backend, so just verify the element exists
       const notice = page.locator('.notice');
-      await expect(notice).toHaveCount(0); // No notice by default
+      await expect(notice).toHaveCount(0)
+      await page.getByTitle('Help', {exact:true}).click()
+      await expect(notice).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(notice).toHaveCount(0)
     });
 
-    test.skip('Focus visible on interactive elements (requires auth)', async ({ page }) => {
+    test('Focus visible on interactive elements (requires auth)', async ({ page }) => {
       await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
       const generateBtn = page.locator('button:has-text("Generate 3D asset")');
+      await page.locator('textarea[aria-label="Asset description"]').fill('a red ceramic bowl')
       await generateBtn.focus();
 
       // Check focus ring is applied (via CSS)
@@ -161,7 +178,7 @@ test.describe('PolyGen UI Audit', () => {
       }
     });
 
-    test.skip('Generate button is large enough for touch (requires auth)', async ({ page }) => {
+    test('Generate button is large enough for touch (requires auth)', async ({ page }) => {
       await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
@@ -171,7 +188,7 @@ test.describe('PolyGen UI Audit', () => {
       expect(box?.width).toBeGreaterThanOrEqual(44);
     });
 
-    test.skip('Scene inspector buttons are large enough for touch (requires auth + asset)', async ({ page }) => {
+    test('Scene inspector buttons are large enough for touch (requires auth + asset)', async ({ page }) => {
       await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
@@ -181,6 +198,7 @@ test.describe('PolyGen UI Audit', () => {
 
       const inspectorBtns = page.locator('.scene-inspector button');
       const count = await inspectorBtns.count();
+      expect(count).toBeGreaterThanOrEqual(3)
 
       for (let i = 0; i < count; i++) {
         const box = await inspectorBtns.nth(i).boundingBox();
@@ -195,8 +213,8 @@ test.describe('PolyGen UI Audit', () => {
   test.describe('3D Viewer', () => {
     test.use({ viewport: { width: 1280, height: 720 } });
 
-    test.skip('3D viewport canvas is present (requires auth + provider)', async ({ page }) => {
-      await page.goto('/create');
+    test('3D viewport canvas is present (requires auth + provider)', async ({ page }) => {
+      await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
       // Wait for canvas to be rendered
@@ -210,8 +228,8 @@ test.describe('PolyGen UI Audit', () => {
       expect(box?.height).toBeGreaterThan(100);
     });
 
-    test.skip('Scene inspector controls are present (requires auth + provider)', async ({ page }) => {
-      await page.goto('/create');
+    test('Scene inspector controls are present (requires auth + provider)', async ({ page }) => {
+      await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
       await page.waitForSelector('.scene-inspector', { state: 'visible', timeout: 10000 });
@@ -225,8 +243,8 @@ test.describe('PolyGen UI Audit', () => {
   test.describe('Error and empty states', () => {
     test.use({ viewport: { width: 1280, height: 720 } });
 
-    test.skip('Empty state shown when no jobs (requires auth)', async ({ page }) => {
-      await page.goto('/create');
+    test('Empty state shown when no jobs (requires auth)', async ({ page }) => {
+      await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
       // Check for empty state or jobs list
@@ -234,8 +252,8 @@ test.describe('PolyGen UI Audit', () => {
       await expect(jobList.first()).toBeVisible();
     });
 
-    test.skip('Library empty state when no assets (requires auth)', async ({ page }) => {
-      await page.goto('/library');
+    test('Library empty state when no assets (requires auth)', async ({ page }) => {
+      await page.goto('/#library');
       await page.waitForLoadState('networkidle');
 
       await expect(page.locator('text=Your library is waiting')).toBeVisible();
@@ -245,8 +263,8 @@ test.describe('PolyGen UI Audit', () => {
   test.describe('Contrast and readability', () => {
     test.use({ viewport: { width: 1280, height: 720 } });
 
-    test.skip('Text meets minimum font size (requires auth)', async ({ page }) => {
-      await page.goto('/create');
+    test('Text meets minimum font size (requires auth)', async ({ page }) => {
+      await page.goto('/#create');
       await page.waitForLoadState('networkidle');
 
       // Check various text elements have reasonable font sizes

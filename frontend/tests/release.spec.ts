@@ -1,12 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { createServer } from 'vite'
 
-test.skip('responsive workspace navigation, public pages and missing routes (has timing issues)', async ({page}) => {
+
+test('responsive workspace navigation, public pages and missing routes', async ({page,baseURL}) => {
   test.setTimeout(120000)
-  const server = await createServer({server:{host:'127.0.0.1',port:5201,strictPort:false}})
-  try {
-    await server.listen()
-    const url = server.resolvedUrls!.local[0]
+    const url = new URL('/', baseURL!).href
     const user = {id:'fixture',display_name:'Browser test',email:'test@example.invalid'}
     await page.route('**/*', route => {
       const request = new URL(route.request().url())
@@ -34,6 +31,7 @@ test.skip('responsive workspace navigation, public pages and missing routes (has
       }
     }
     await page.locator('[data-tab="library"]').click()
+    await page.setViewportSize({width:1280,height:800})
     await page.getByRole('button',{name:'PolyGen home'}).click()
     await expect(page.locator('[data-tab="create"]')).toHaveAttribute('aria-current','page')
     for (const label of ['Terms','Privacy Policy']) {
@@ -44,5 +42,5 @@ test.skip('responsive workspace navigation, public pages and missing routes (has
     await page.goto(url+'missing')
     await expect(page.locator('h1')).toContainText('404')
     expect((await page.request.get(url+'favicon.svg')).ok()).toBeTruthy()
-  } finally { await server.close() }
+
 })
